@@ -80,6 +80,13 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         'kcLogin' => 'username',
         'kcPhone' => 'phone',
     );
+    /** Standard claims that people can often change in their account, unless the provider forbids it */
+    private const SELF_EDITABLE_CLAIMS = array(
+        'email', 'name', 'given_name', 'family_name', 'middle_name', 'nickname', 'preferred_username',
+        'phone_number', 'website', 'picture', 'locale', 'zoneinfo', 'gender', 'birthdate', 'address',
+    );
+    /** Colours of the problem labels (the text stays readable in the usual colour) */
+    private const LEVEL_STYLE = array('error' => 'color:#c62828', 'warning' => 'color:#a15c00', 'note' => 'color:#6c757d');
     /** Keys filled in as a suggestion: the person may correct the value (phones in directories go stale) */
     private const EDITABLE_KEYS = array('phone');
 
@@ -100,6 +107,7 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
 
     /** Labels and help are set in getPluginSettings(), translated to the admin's language */
     protected $settings = array(
+        'checksHeader' => array('type' => 'info', 'content' => ''),
         'providerHeader' => array('type' => 'info', 'content' => ''),
         'issuer' => array('type' => 'string', 'default' => ''),
         'clientId' => array('type' => 'string', 'default' => ''),
@@ -220,13 +228,15 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
             }
         }
         $settings['status']['content'] = $this->renderStatus();
+        $settings['checksHeader']['content'] = '<details class="mb-3" open><summary class="h5">' . $this->t('What to fix', 'html') . '</summary>'
+            . $this->renderChecks() . '</details>';
         return $settings;
     }
 
     /** @inheritdoc */
     public function saveSettings($settings)
     {
-        foreach (array('providerHeader', 'scopesHelp', 'accessHeader', 'rulesHelp', 'adminHeader', 'adminHelp', 'keycloakHelp', 'status') as $key) {
+        foreach (array('checksHeader', 'providerHeader', 'scopesHelp', 'accessHeader', 'rulesHelp', 'adminHeader', 'adminHelp', 'keycloakHelp', 'status') as $key) {
             unset($settings[$key]);
         }
         foreach (array_keys($this->fixedConfig()) as $key) {
@@ -265,6 +275,9 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
             . '</div></div>';
         if ($this->conf('issuer') === '' || $this->conf('clientId') === '' || $this->conf('clientSecret') === '') {
             return $html . '<div class="text-danger">' . $this->t('The provider is not configured: protected surveys show an error.', 'html') . '</div>';
+        }
+        if (!$this->secureUrl($this->conf('issuer'))) {
+            return $html . '<div class="text-danger">' . $this->t('The issuer address does not start with https://: the plugin does not use it. The tokens are trusted because they come over TLS.', 'html') . '</div>';
         }
         try {
             $this->discovery(true);
@@ -341,21 +354,17 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         }
     }
 
-    /** What the survey does now: who gets in and what is stored */
+    /** What the survey does now: who gets in and what is stored; then what to fix */
     private function renderSurveyNotes(Survey $survey)
     {
         $sid = (int) $survey->sid;
         $on = $this->surveyMode($sid) === self::MODE_ON;
         $info = array();
-        $warn = array();
         $info[] = $on
             ? $this->t('Only people who sign in with Keycloak can open the survey.')
             : $this->t('The survey is open as usual.');
 
         $rules = $this->surveyRules($sid);
-        foreach ($rules['errors'] as $line) {
-            $warn[] = sprintf($this->t('Condition not understood, so nobody gets in: %s'), $line);
-        }
         if ($on && !$rules['errors']) {
             $show = function (array $list) {
                 return implode('; ', array_map(function ($rule) {
@@ -377,35 +386,266 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
 
         $filled = array();
         foreach ($this->keycloakQuestions($sid) as $item) {
-            if (!in_array($item['question']->type, self::FIELD_QUESTION_TYPES, true)) {
-                $warn[] = sprintf($this->t('The question "%s" is not a short free text question: nothing is filled in from Keycloak.'), $item['code']);
-            } else {
+            if (in_array($item['question']->type, self::FIELD_QUESTION_TYPES, true)) {
                 $filled[] = in_array($item['key'], self::EDITABLE_KEYS, true)
                     ? sprintf('%s (%s, %s)', $item['code'], $this->fieldLabel($item['key']), $this->t('can be corrected'))
                     : sprintf('%s (%s)', $item['code'], $this->fieldLabel($item['key']));
             }
         }
-        if ($filled && !$on) {
-            $warn[] = $this->t('Questions are filled in from Keycloak only when the survey requires the sign-in.');
-        } elseif ($filled) {
+        if ($filled && $on) {
             $info[] = sprintf($this->t('Filled in from Keycloak (read-only unless marked): %s. The response says who answered. If the account has no such value, the person types it in (a hidden question stays empty).'), implode(', ', $filled));
         } elseif ($on) {
             $info[] = sprintf($this->t('Nothing about the person is stored in the responses. To store it, add short free text questions with the codes %s (hidden ones work too).'), implode(', ', array_keys(self::KC_FIELDS)));
-        }
-        if ($on && $this->hasTokenTable($sid)) {
-            $warn[] = $this->t('The survey has a participant table, so LimeSurvey also asks for an access code. With the sign-in the table is usually not needed.');
-        }
-        if ($on && ($this->conf('issuer') === '' || $this->conf('clientId') === '' || $this->conf('clientSecret') === '')) {
-            $warn[] = $this->t('The provider is not configured on the plugin settings page: the survey shows an error instead of the sign-in.');
         }
         $html = '';
         foreach ($info as $line) {
             $html .= '<div class="form-text mb-1">' . CHtml::encode($line) . '</div>';
         }
-        foreach ($warn as $line) {
-            $html .= '<div class="text-warning mb-1">' . CHtml::encode($line) . '</div>';
+        return '<div class="mb-3">' . $html . $this->renderProblems($this->surveyProblems($survey)) . '</div>';
+    }
+
+    // ------------------------------------------------------------------ what to fix
+
+    /**
+     * What may go wrong with the settings of a survey.
+     * @return list<array{level: string, text: string, key: string}> level: error (does not work as meant), warning (can be abused),
+     *   note; key: what the overview may collect into one line ('allowsave') or ''
+     */
+    private function surveyProblems(Survey $survey)
+    {
+        $sid = (int) $survey->sid;
+        $on = $this->surveyMode($sid) === self::MODE_ON;
+        $problems = array();
+        $add = function ($level, $text, $key = '') use (&$problems) {
+            $problems[] = array('level' => $level, 'text' => $text, 'key' => $key);
+        };
+
+        $rules = $this->surveyRules($sid);
+        foreach ($rules['errors'] as $line) {
+            $add('error', sprintf($this->t('Condition not understood, so nobody gets in: %s'), $line));
         }
-        return '<div class="mb-3">' . $html . '</div>';
+        $locked = array();
+        $filled = false;
+        foreach ($this->keycloakQuestions($sid) as $item) {
+            if (!in_array($item['question']->type, self::FIELD_QUESTION_TYPES, true)) {
+                $add('warning', sprintf($this->t('The question "%s" is not a short free text question: nothing is filled in from Keycloak.'), $item['code']));
+                continue;
+            }
+            $filled = true;
+            if (!in_array($item['key'], self::EDITABLE_KEYS, true)) {
+                $locked[] = $item['code'];
+            }
+        }
+        if (!$on) {
+            if ($filled) {
+                $add('error', $this->t('The survey has kc* questions, but the sign-in is off: anybody can open it and type any value into them. Is it a copy of a protected survey? The plugin settings of a survey are not copied with it.'));
+            }
+            return $problems;
+        }
+        if ($this->conf('issuer') === '' || $this->conf('clientId') === '' || $this->conf('clientSecret') === '') {
+            $add('error', $this->t('The provider is not configured on the plugin settings page: the survey shows an error instead of the sign-in.'));
+        }
+        if (!$rules['errors']) {
+            if (!$rules['allow'] && ($rules['denyPlugin'] || $rules['denySurvey'])) {
+                $add('warning', $this->t('Only "Deny" lines: when the token lacks their claim (for example, the mapper was removed in Keycloak), they stop working and everybody gets in. Say who may take the survey in "Allow".'));
+            }
+            foreach ($this->editableClaims(array_merge($rules['allow'], $rules['denyPlugin'], $rules['denySurvey'])) as $claim) {
+                $add('warning', sprintf($this->t('Condition on "%s": people may be able to change this claim themselves in their account. Make sure Keycloak does not let them (read-only directory, user profile, "Edit username" off), or use a claim they cannot change: ldap_dn, roles, groups.'), $claim));
+            }
+        }
+        if ($filled && $this->surveyOption($survey, 'anonymized')) {
+            $add('warning', $this->t('"Anonymized responses" is on, but the kc* questions store who answered.'));
+        }
+        if ($this->surveyOption($survey, 'publicstatistics')) {
+            $add('warning', $this->t('Public statistics is on: the results can be seen by anybody, without signing in.'));
+        }
+        if ($this->hasTokenTable($sid)) {
+            $add('note', $this->t('The survey has a participant table, so LimeSurvey also asks for an access code. With the sign-in the table is usually not needed.'));
+        }
+        if ($locked) {
+            $add('note', sprintf($this->t('%s: when the account has no such value, the person types any value, and the response does not show that it is not from Keycloak.'), implode(', ', $locked)));
+        }
+        if ($this->surveyOption($survey, 'allowsave')) {
+            $add('note', $this->t('"Participant may save and resume later" is on: a saved response is opened by its name and password, not by the account — another signed-in person who knows them sees the answers.'), 'allowsave');
+        }
+        return $problems;
+    }
+
+    /** A Y/N setting of the survey: its own value, or the one of its survey group when it inherits (I) */
+    private function surveyOption(Survey $survey, $name)
+    {
+        $value = (string) $survey->getAttribute($name);
+        if ($value !== 'Y' && $value !== 'N' && is_object($survey->oOptions)) {
+            $value = (string) ($survey->oOptions->$name ?? '');
+        }
+        return $value === 'Y';
+    }
+
+    /** Problems of the plugin settings themselves (provider, admin panel) */
+    private function pluginProblems()
+    {
+        $problems = array();
+        $add = function ($level, $text) use (&$problems) {
+            $problems[] = array('level' => $level, 'text' => $text);
+        };
+        if ($this->conf('issuer') === '' || $this->conf('clientId') === '' || $this->conf('clientSecret') === '') {
+            $add('error', $this->t('The provider is not configured: protected surveys show an error.'));
+        } elseif (!$this->secureUrl($this->conf('issuer'))) {
+            $add('error', $this->t('The issuer address does not start with https://: the plugin does not use it. The tokens are trusted because they come over TLS.'));
+        }
+        list(, $allowErrors) = $this->parseRules($this->conf('allow'));
+        list(, $denyErrors) = $this->parseRules($this->conf('deny'));
+        foreach (array_merge($allowErrors, $denyErrors) as $line) {
+            $add('error', sprintf($this->t('Condition not understood in the plugin settings, so nobody gets in to the protected surveys that use it: %s'), $line));
+        }
+        if ($this->adminEnabled()) {
+            list($allow, $e1) = $this->parseRules($this->conf('adminAllow'));
+            list($deny, $e2) = $this->parseRules($this->conf('adminDeny'));
+            foreach (array_merge($e1, $e2) as $line) {
+                $add('error', sprintf($this->t('Admin panel: condition not understood, so nobody gets in with Keycloak: %s'), $line));
+            }
+            if (!$allow && !$e1) {
+                $add('note', $this->t('Admin panel: "Allow" is empty, so nobody gets in with Keycloak.'));
+            }
+            foreach ($this->editableClaims(array_merge($allow, $deny)) as $claim) {
+                $add('warning', sprintf($this->t('Admin panel: condition on "%s": people may be able to change this claim themselves in their account and so let themselves in. Use a claim they cannot change: roles, groups, ldap_dn.'), $claim));
+            }
+            $names = array();
+            foreach (User::model()->getSuperAdmins() as $user) {
+                if ((int) $user->uid !== 1) {
+                    $names[] = $user->users_name;
+                }
+            }
+            if ($names) {
+                sort($names);
+                $add('warning', sprintf($this->t('Admin panel: users with all rights (superadmin) also sign in with Keycloak when "Allow" lets them in: %s. Only the first administrator is always kept for the form.'), implode(', ', $names)));
+            }
+        }
+        $add('note', $this->t('When the plugin is switched off or does not load (for example after an update of LimeSurvey), the protected surveys open to everybody, and nothing says so. Check from outside that a protected survey sends the browser to Keycloak (README → Monitoring).'));
+        return $problems;
+    }
+
+    /** Claims from the rules that people may be able to change in their account */
+    private function editableClaims(array $rules)
+    {
+        $claims = array();
+        foreach ($rules as $rule) {
+            if (in_array(strtolower($rule['claim']), self::SELF_EDITABLE_CLAIMS, true)) {
+                $claims[strtolower($rule['claim'])] = $rule['claim'];
+            }
+        }
+        return array_values($claims);
+    }
+
+    /** Problems as a list, the worst first */
+    private function renderProblems(array $problems)
+    {
+        $order = array('error' => 0, 'warning' => 1, 'note' => 2);
+        usort($problems, function ($a, $b) use ($order) {
+            return $order[$a['level']] <=> $order[$b['level']];
+        });
+        $html = '';
+        foreach ($problems as $problem) {
+            $html .= '<div class="mb-1" data-ksa-level="' . $problem['level'] . '">'
+                . '<strong style="' . self::LEVEL_STYLE[$problem['level']] . '">' . $this->levelLabel($problem['level']) . '</strong> '
+                . CHtml::encode($problem['text']) . '</div>';
+        }
+        return $html;
+    }
+
+    private function levelLabel($level)
+    {
+        switch ($level) {
+            case 'error':
+                return $this->t('Fix:', 'html');
+            case 'warning':
+                return $this->t('Check:', 'html');
+            default:
+                return $this->t('Note:', 'html');
+        }
+    }
+
+    /**
+     * Plugin settings → "What to fix": the plugin and admin settings, every protected survey and every survey
+     * with kc* questions (a copy of a protected survey is not protected).
+     */
+    private function renderChecks()
+    {
+        $sids = array();
+        foreach (PluginSetting::model()->findAllByAttributes(array('plugin_id' => $this->id, 'model' => 'Survey', 'key' => 'mode')) as $setting) {
+            if ($this->surveyMode((int) $setting->model_id) === self::MODE_ON) {
+                $sids[(int) $setting->model_id] = true;
+            }
+        }
+        $params = array();
+        foreach (array_keys(self::KC_FIELDS) as $i => $code) {
+            $params[':c' . $i] = strtolower($code);
+        }
+        $query = 'SELECT DISTINCT sid FROM {{questions}} WHERE parent_qid = 0 AND LOWER(title) IN (' . implode(', ', array_keys($params)) . ')';
+        foreach (App()->db->createCommand($query)->queryColumn($params) as $sid) {
+            $sids[(int) $sid] = true;
+        }
+
+        $counts = array('error' => 0, 'warning' => 0, 'note' => 0);
+        $plugin = $this->pluginProblems();
+        foreach ($plugin as $problem) {
+            $counts[$problem['level']]++;
+        }
+        $surveys = array();
+        $allowSave = array();
+        foreach (array_keys($sids) as $sid) {
+            $survey = Survey::model()->findByPk($sid);
+            if (!$survey) {
+                continue;
+            }
+            // The same note on many surveys (LimeSurvey switches "save and resume later" on by default): one line
+            $problems = array();
+            foreach ($this->surveyProblems($survey) as $problem) {
+                if (($problem['key'] ?? '') === 'allowsave') {
+                    $allowSave[] = (int) $sid;
+                } else {
+                    $problems[] = $problem;
+                }
+            }
+            if (!$problems) {
+                continue;
+            }
+            $worst = 2;
+            foreach ($problems as $problem) {
+                $counts[$problem['level']]++;
+                $worst = min($worst, array('error' => 0, 'warning' => 1, 'note' => 2)[$problem['level']]);
+            }
+            $surveys[] = array('survey' => $survey, 'problems' => $problems, 'worst' => $worst);
+        }
+        if ($allowSave) {
+            sort($allowSave);
+            $plugin[] = array('level' => 'note', 'text' => sprintf($this->t('"Participant may save and resume later" is on in the protected surveys %s: a saved response is opened by its name and password, not by the account — another signed-in person who knows them sees the answers.'), implode(', ', $allowSave)));
+            $counts['note']++;
+        }
+        usort($surveys, function ($a, $b) {
+            return array($a['worst'], (int) $a['survey']->sid) <=> array($b['worst'], (int) $b['survey']->sid);
+        });
+
+        $summary = sprintf(
+            $this->t('Errors: %d, to check: %d, notes: %d. Protected surveys and surveys with kc* questions are checked.'),
+            $counts['error'],
+            $counts['warning'],
+            $counts['note']
+        );
+        $html = '<div class="form-text mb-2">' . CHtml::encode($summary) . '</div>';
+        $html .= '<h3 class="h6 mt-2">' . $this->t('Plugin and admin panel', 'html') . '</h3>' . $this->renderProblems($plugin);
+        foreach ($surveys as $item) {
+            $survey = $item['survey'];
+            $url = App()->createUrl('surveyAdministration/rendersidemenulink', array('subaction' => 'plugins', 'surveyid' => (int) $survey->sid));
+            $html .= '<h3 class="h6 mt-3" data-ksa-survey="' . (int) $survey->sid . '"><a href="' . CHtml::encode($url) . '">'
+                . (int) $survey->sid . ' — ' . CHtml::encode((string) $survey->getLocalizedTitle()) . '</a>'
+                . ($this->surveyMode((int) $survey->sid) === self::MODE_ON ? '' : ' <span class="text-muted">(' . $this->t('sign-in off', 'html') . ')</span>')
+                . '</h3>' . $this->renderProblems($item['problems']);
+        }
+        if (!$surveys) {
+            $html .= '<div class="form-text mt-2">' . $this->t('No problems in the surveys.', 'html') . '</div>';
+        }
+        return '<div id="ksa-checks">' . $html . '</div>';
     }
 
     /** How to write the conditions, with examples */
@@ -416,7 +656,7 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
             array('allow', 'realm_access.roles = survey-takers', $this->t('people with this realm role')),
             array('allow', 'resource_access.limesurvey.roles = pilots', $this->t('people with this role of the client "limesurvey"')),
             array('allow', 'groups = /Staff/*', $this->t('members of the group Staff and its subgroups')),
-            array('allow', 'email = *@example.org', $this->t('e-mail in this domain')),
+            array('allow', 'email = *@example.org', $this->t('e-mail in this domain — only if people cannot change their e-mail in Keycloak')),
             array('deny', 'ldap_dn = *,OU=Bots,*', $this->t('nobody from the folder Bots')),
             array('deny', 'preferred_username = ivanov', $this->t('not this login')),
         );
@@ -879,7 +1119,8 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         }
         $sid = (int) $pending['sid'];
         $return = (string) $pending['return'];
-        if ($return === '' || $return[0] !== '/' || substr($return, 0, 2) === '//') {
+        // Only a path on this site: browsers read /\host and //host as another host
+        if ($return === '' || $return[0] !== '/' || substr($return, 0, 2) === '//' || strpos($return, '\\') !== false) {
             $return = App()->createUrl('survey/index', array('sid' => $sid));
         }
         $silent = !empty($pending['silent']);
@@ -1249,7 +1490,8 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
     {
         unset($_SESSION[self::SESSION_KEY]['admin']);
         $_SESSION[self::SESSION_KEY]['adminFailed'] = 1;
-        App()->setFlashMessage($message, 'error');
+        // LimeSurvey prints flash messages as HTML; the message may carry the name from the token
+        App()->setFlashMessage(CHtml::encode($message), 'error');
         App()->getController()->redirect(App()->createUrl('admin/authentication/sa/login'));
     }
 
@@ -1444,6 +1686,11 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         if (rtrim($json['issuer'], '/') !== $issuer) {
             throw new Exception(sprintf('the provider calls itself %s, not %s', $json['issuer'], $issuer));
         }
+        foreach (array('authorization_endpoint', 'token_endpoint', 'end_session_endpoint') as $key) {
+            if (isset($json[$key]) && !$this->secureUrl($json[$key])) {
+                throw new Exception(sprintf('provider metadata: %s is not an https address', $key));
+            }
+        }
         $provider = array_intersect_key($json, array_flip(array('issuer', 'authorization_endpoint', 'token_endpoint', 'end_session_endpoint')));
         if ($cache) {
             $cache->set($cacheKey, $provider, self::DISCOVERY_TTL);
@@ -1457,8 +1704,8 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
      */
     private function http($url, ?array $post = null, array $headers = array())
     {
-        if (strpos($url, 'https://') !== 0 && strpos($url, 'http://') !== 0) {
-            throw new Exception('not an http(s) URL: ' . $url);
+        if (!$this->secureUrl($url)) {
+            throw new Exception('only https:// addresses are allowed: ' . $url);
         }
         $ch = curl_init($url);
         $options = array(
@@ -1493,6 +1740,24 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
                 throw new Exception($key . ' is not set');
             }
         }
+        if (!$this->secureUrl($this->conf('issuer'))) {
+            throw new Exception('the issuer address must start with https://');
+        }
+    }
+
+    /**
+     * The ID token is trusted without checking its signature because it comes straight from the token
+     * endpoint over TLS (OpenID Connect Core 3.1.3.7): so every address of the provider must be https.
+     * Plain http only with 'allowHttp' => true in config.php (a test setup with a local provider).
+     */
+    private function secureUrl($url)
+    {
+        $url = (string) $url;
+        if (stripos($url, 'https://') === 0) {
+            return true;
+        }
+        $config = App()->getConfig(get_class($this));
+        return stripos($url, 'http://') === 0 && is_array($config) && ($config['allowHttp'] ?? false) === true;
     }
 
     /** Where the provider sends the browser back: the host of the current request, so the session cookie comes along */

@@ -29,5 +29,7 @@ return array(
     'config' => array(
         'debug' => 1,
         'debugsql' => 0,
+        // The test Keycloak is plain http inside the Docker network
+        'KeycloakSurveyAndAdminAccess' => array('allowHttp' => true),
     ),
 );
