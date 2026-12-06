@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.1 — 2026-12-06
+
+- Fewer database queries: the plugin settings and the mode of a survey are read once per request (LimeSurvey
+  reads every setting from the database); questions without a `kc*` code no longer look at the sign-in at all.
+- The settings page shows "not configured" and "not https" once, in *What to fix* (no longer also in *Status*).
+- Shorter code, the same behaviour: one place for the value of `kc*` questions, the answer of the provider,
+  the provider logout and adding parameters to an address.
+
 ## 1.3.0 — 2026-12-06
 
 - **What to fix**: the plugin settings page starts with the problems of the plugin and admin settings and of

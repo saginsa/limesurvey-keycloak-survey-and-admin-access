@@ -87,6 +87,8 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
     );
     /** Colours of the problem labels (the text stays readable in the usual colour) */
     private const LEVEL_STYLE = array('error' => 'color:#c62828', 'warning' => 'color:#a15c00', 'note' => 'color:#6c757d');
+    /** The worst problems first */
+    private const LEVEL_ORDER = array('error' => 0, 'warning' => 1, 'note' => 2);
     /** Keys filled in as a suggestion: the person may correct the value (phones in directories go stale) */
     private const EDITABLE_KEYS = array('phone');
 
@@ -136,6 +138,12 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
     /** @var string|null ID token of the admin who is signing out (between beforeLogout and afterLogout) */
     private $logoutIdToken = null;
 
+    /** @var array<string, string> settings read in this request: LimeSurvey reads each one from the database */
+    private $confCache = array();
+
+    /** @var array<int, int> survey id => mode, read in this request */
+    private $modeCache = array();
+
     public function init()
     {
         $this->subscribe('beforeSurveyPage');
@@ -173,10 +181,10 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
             . '<div class="form-text mb-2">' . $this->t('Defaults for every survey that requires the sign-in. A survey can set its own "Allow" list (it replaces this one) and add to "Deny".', 'html') . '</div>';
         $settings['allow']['label'] = $this->t('Allow');
         $settings['allow']['help'] = $this->t('One condition per line; one matching line is enough. Empty — everybody who can sign in.');
-        $settings['allow']['htmlOptions'] = array('rows' => 3, 'style' => 'font-family:monospace', 'placeholder' => 'ldap_dn = *,OU=Staff,DC=example,DC=org');
+        $settings['allow']['htmlOptions'] = $this->rulesBox(3, 'ldap_dn = *,OU=Staff,DC=example,DC=org');
         $settings['deny']['label'] = $this->t('Deny');
         $settings['deny']['help'] = $this->t('One condition per line; one matching line refuses, even when the person is allowed.');
-        $settings['deny']['htmlOptions'] = array('rows' => 3, 'style' => 'font-family:monospace', 'placeholder' => 'ldap_dn = *,OU=Bots,*');
+        $settings['deny']['htmlOptions'] = $this->rulesBox(3, 'ldap_dn = *,OU=Bots,*');
         $settings['rulesHelp']['content'] = $this->renderRulesHelp();
         $direct = App()->createAbsoluteUrl('admin/authentication/sa/login', array('direct' => 1));
         $settings['adminHeader']['content'] = '<h2 class="h5 mt-3 mb-1">' . $this->t('Sign-in to the admin panel', 'html') . '</h2>'
@@ -191,10 +199,10 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
             . ' <code>' . CHtml::encode($direct) . '</code>';
         $settings['adminAllow']['label'] = $this->t('Allow to the admin panel');
         $settings['adminAllow']['help'] = $this->t('Same conditions as for surveys. Empty — nobody: the admin panel is never open to everybody who can sign in.');
-        $settings['adminAllow']['htmlOptions'] = array('rows' => 3, 'style' => 'font-family:monospace', 'placeholder' => 'resource_access.limesurvey.roles = LimeSurvey-Users');
+        $settings['adminAllow']['htmlOptions'] = $this->rulesBox(3, 'resource_access.limesurvey.roles = LimeSurvey-Users');
         $settings['adminDeny']['label'] = $this->t('Deny the admin panel');
         $settings['adminDeny']['help'] = $this->t('One matching line refuses, even when the person is allowed. Not taken from the "Deny" for surveys.');
-        $settings['adminDeny']['htmlOptions'] = array('rows' => 2, 'style' => 'font-family:monospace', 'placeholder' => 'ldap_dn = *,OU=Bots,*');
+        $settings['adminDeny']['htmlOptions'] = $this->rulesBox(2, 'ldap_dn = *,OU=Bots,*');
         $settings['adminCreateUsers']['label'] = $this->t('Create the user at the first sign-in');
         $settings['adminCreateUsers']['help'] = $this->t('With login, name and e-mail from the provider. Off — only people who already have a user in LimeSurvey get in.');
         $settings['adminCreateUsers']['options'] = array(1 => $this->t('Yes'), 0 => $this->t('No'));
@@ -236,12 +244,13 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
     /** @inheritdoc */
     public function saveSettings($settings)
     {
-        foreach (array('checksHeader', 'providerHeader', 'scopesHelp', 'accessHeader', 'rulesHelp', 'adminHeader', 'adminHelp', 'keycloakHelp', 'status') as $key) {
-            unset($settings[$key]);
+        // Not stored: the texts of the page and what config.php fixes
+        foreach ($this->settings as $key => $setting) {
+            if ($setting['type'] === 'info') {
+                unset($settings[$key]);
+            }
         }
-        foreach (array_keys($this->fixedConfig()) as $key) {
-            unset($settings[$key]);
-        }
+        $settings = array_diff_key($settings, $this->fixedConfig());
         if (array_key_exists('clientSecret', $settings) && trim((string) $settings['clientSecret']) === '') {
             unset($settings['clientSecret']);
         }
@@ -264,20 +273,18 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
             }
         }
         parent::saveSettings($settings);
+        $this->confCache = array();
     }
 
-    /** Redirect URI and whether the provider answers */
+    /** Redirect URI and whether the provider answers (what is wrong with the settings — in "What to fix") */
     private function renderStatus()
     {
         $html = '<div class="mb-2">' . $this->t('Redirect URI to allow in the client:', 'html')
             . ' <code>' . CHtml::encode($this->redirectUri()) . '</code><div class="form-text">'
             . $this->t('LimeSurvey builds it from the address of the survey, so allow every host name the surveys are opened with (in Keycloak a * at the end is allowed).', 'html')
             . '</div></div>';
-        if ($this->conf('issuer') === '' || $this->conf('clientId') === '' || $this->conf('clientSecret') === '') {
-            return $html . '<div class="text-danger">' . $this->t('The provider is not configured: protected surveys show an error.', 'html') . '</div>';
-        }
-        if (!$this->secureUrl($this->conf('issuer'))) {
-            return $html . '<div class="text-danger">' . $this->t('The issuer address does not start with https://: the plugin does not use it. The tokens are trusted because they come over TLS.', 'html') . '</div>';
+        if (!$this->isConfigured() || !$this->secureUrl($this->conf('issuer'))) {
+            return $html;
         }
         try {
             $this->discovery(true);
@@ -318,14 +325,14 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
                     'help' => $this->conf('allow') === ''
                         ? $this->t('One condition per line; one matching line is enough. Empty — everybody who can sign in.')
                         : $this->t('One condition per line; one matching line is enough. Empty — as in the plugin settings (see below).'),
-                    'htmlOptions' => array('rows' => 3, 'style' => 'font-family:monospace', 'placeholder' => 'ldap_dn = *,OU=Staff,DC=example,DC=org'),
+                    'htmlOptions' => $this->rulesBox(3, 'ldap_dn = *,OU=Staff,DC=example,DC=org'),
                     'current' => (string) $this->get('allow', 'Survey', $sid, ''),
                 ),
                 'deny' => array(
                     'type' => 'text',
                     'label' => $this->t('Deny'),
                     'help' => $this->t('One condition per line; one matching line refuses. Added to the "Deny" of the plugin settings.'),
-                    'htmlOptions' => array('rows' => 3, 'style' => 'font-family:monospace', 'placeholder' => 'preferred_username = ivanov'),
+                    'htmlOptions' => $this->rulesBox(3, 'preferred_username = ivanov'),
                     'current' => (string) $this->get('deny', 'Survey', $sid, ''),
                 ),
                 'notes' => array(
@@ -346,6 +353,7 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         }
         if (array_key_exists('mode', $settings)) {
             $this->set('mode', (int) $settings['mode'] ? self::MODE_ON : self::MODE_OFF, 'Survey', $sid);
+            unset($this->modeCache[$sid], $this->keycloakFields[$sid]);
         }
         foreach (array('allow', 'deny') as $key) {
             if (array_key_exists($key, $settings)) {
@@ -386,7 +394,7 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
 
         $filled = array();
         foreach ($this->keycloakQuestions($sid) as $item) {
-            if (in_array($item['question']->type, self::FIELD_QUESTION_TYPES, true)) {
+            if ($item['fillable']) {
                 $filled[] = in_array($item['key'], self::EDITABLE_KEYS, true)
                     ? sprintf('%s (%s, %s)', $item['code'], $this->fieldLabel($item['key']), $this->t('can be corrected'))
                     : sprintf('%s (%s)', $item['code'], $this->fieldLabel($item['key']));
@@ -427,7 +435,7 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         $locked = array();
         $filled = false;
         foreach ($this->keycloakQuestions($sid) as $item) {
-            if (!in_array($item['question']->type, self::FIELD_QUESTION_TYPES, true)) {
+            if (!$item['fillable']) {
                 $add('warning', sprintf($this->t('The question "%s" is not a short free text question: nothing is filled in from Keycloak.'), $item['code']));
                 continue;
             }
@@ -442,7 +450,7 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
             }
             return $problems;
         }
-        if ($this->conf('issuer') === '' || $this->conf('clientId') === '' || $this->conf('clientSecret') === '') {
+        if (!$this->isConfigured()) {
             $add('error', $this->t('The provider is not configured on the plugin settings page: the survey shows an error instead of the sign-in.'));
         }
         if (!$rules['errors']) {
@@ -488,7 +496,7 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         $add = function ($level, $text) use (&$problems) {
             $problems[] = array('level' => $level, 'text' => $text);
         };
-        if ($this->conf('issuer') === '' || $this->conf('clientId') === '' || $this->conf('clientSecret') === '') {
+        if (!$this->isConfigured()) {
             $add('error', $this->t('The provider is not configured: protected surveys show an error.'));
         } elseif (!$this->secureUrl($this->conf('issuer'))) {
             $add('error', $this->t('The issuer address does not start with https://: the plugin does not use it. The tokens are trusted because they come over TLS.'));
@@ -540,9 +548,8 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
     /** Problems as a list, the worst first */
     private function renderProblems(array $problems)
     {
-        $order = array('error' => 0, 'warning' => 1, 'note' => 2);
-        usort($problems, function ($a, $b) use ($order) {
-            return $order[$a['level']] <=> $order[$b['level']];
+        usort($problems, function ($a, $b) {
+            return self::LEVEL_ORDER[$a['level']] <=> self::LEVEL_ORDER[$b['level']];
         });
         $html = '';
         foreach ($problems as $problem) {
@@ -613,7 +620,7 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
             $worst = 2;
             foreach ($problems as $problem) {
                 $counts[$problem['level']]++;
-                $worst = min($worst, array('error' => 0, 'warning' => 1, 'note' => 2)[$problem['level']]);
+                $worst = min($worst, self::LEVEL_ORDER[$problem['level']]);
             }
             $surveys[] = array('survey' => $survey, 'problems' => $problems, 'worst' => $worst);
         }
@@ -783,17 +790,22 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
 
     /**
      * Questions that get a value from Keycloak: the kc* codes.
-     * @return array<string, array{code: string, key: string, question: Question}> code => what it gets
+     * @return array<string, array{code: string, key: string, question: Question, fillable: bool}> code => what it gets;
+     *   fillable: the question type can take the value (short free text)
      */
     private function keycloakQuestions($sid)
     {
-        $sid = (int) $sid;
         $found = array();
         $byCode = array_change_key_case(self::KC_FIELDS, CASE_LOWER);
-        foreach (Question::model()->findAllByAttributes(array('sid' => $sid, 'parent_qid' => 0)) as $question) {
+        foreach (Question::model()->findAllByAttributes(array('sid' => (int) $sid, 'parent_qid' => 0)) as $question) {
             $lower = strtolower((string) $question->title);
             if (isset($byCode[$lower])) {
-                $found[$lower] = array('code' => (string) $question->title, 'key' => $byCode[$lower], 'question' => $question);
+                $found[$lower] = array(
+                    'code' => (string) $question->title,
+                    'key' => $byCode[$lower],
+                    'question' => $question,
+                    'fillable' => in_array($question->type, self::FIELD_QUESTION_TYPES, true),
+                );
             }
         }
         return $found;
@@ -807,10 +819,9 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
             $this->keycloakFields[$sid] = array();
             if ($this->surveyMode($sid) !== self::MODE_OFF) {
                 foreach ($this->keycloakQuestions($sid) as $item) {
-                    $question = $item['question'];
-                    if (in_array($question->type, self::FIELD_QUESTION_TYPES, true)) {
+                    if ($item['fillable']) {
                         // LimeSurvey 7 names the response column of a simple question Q<qid>
-                        $this->keycloakFields[$sid]['Q' . $question->qid] = $item['key'];
+                        $this->keycloakFields[$sid]['Q' . $item['question']->qid] = $item['key'];
                     }
                 }
             }
@@ -818,23 +829,14 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         return $this->keycloakFields[$sid];
     }
 
-    /**
-     * @param bool $editable false — the locked fields, true — the ones only filled in (EDITABLE_KEYS)
-     * @return array<string, string> response field => value from Keycloak; fields the account has no value for are left out
-     */
-    private function trustedValues($sid, ?array $identity = null, $editable = false)
+    /** @return array<string, string> locked response field => value from Keycloak; fields the account has no value for are left out */
+    private function trustedValues($sid, ?array $identity = null)
     {
         $identity = $identity ?? $this->currentIdentity();
-        if ($identity === null) {
-            return array();
-        }
         $values = array();
-        foreach ($this->keycloakFields($sid) as $field => $key) {
-            if (in_array($key, self::EDITABLE_KEYS, true) !== $editable) {
-                continue;
-            }
+        foreach ($identity === null ? array() : $this->keycloakFields($sid) as $field => $key) {
             $value = trim((string) ($identity[$key] ?? ''));
-            if ($value !== '') {
+            if ($value !== '' && !in_array($key, self::EDITABLE_KEYS, true)) {
                 $values[$field] = $value;
             }
         }
@@ -854,56 +856,44 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         }
     }
 
-    /** The question shows the value from Keycloak: locked, or (kcPhone) filled in while the field is empty */
+    /**
+     * The question shows the value from Keycloak: locked, or (EDITABLE_KEYS, kcPhone) filled in once,
+     * while the person has not typed anything.
+     */
     public function beforeQuestionRender()
     {
         $event = $this->getEvent();
         $sid = (int) $event->get('surveyId');
         $field = 'Q' . $event->get('qid');
-        $values = $this->trustedValues($sid);
-        if (!isset($values[$field])) {
-            $this->suggestValue($event, $sid, $field);
+        $key = $this->keycloakFields($sid)[$field] ?? null;
+        $identity = $key === null ? null : $this->currentIdentity();
+        $value = trim((string) ($identity[$key] ?? ''));
+        if ($value === '') {
             return;
         }
-        $_SESSION['responses_' . $sid][$field] = $values[$field];
-        $value = CHtml::encode($values[$field]);
+        $locked = !in_array($key, self::EDITABLE_KEYS, true);
+        if (!$locked) {
+            if (trim((string) ($_SESSION['responses_' . $sid][$field] ?? '')) !== '') {
+                return;
+            }
+            $value = $this->fitValidation((int) $event->get('qid'), $value);
+        }
+        $_SESSION['responses_' . $sid][$field] = $value;
+        $attributes = ' value="' . CHtml::encode($value) . '"' . ($locked ? ' readonly="readonly"' : '') . '>';
         $html = preg_replace_callback(
             '/<input\b[^>]*\bid="answer' . preg_quote($field, '/') . '"[^>]*>/',
-            function ($m) use ($value) {
-                $tag = preg_replace('/\s(value|readonly)="[^"]*"/', '', $m[0]);
-                return preg_replace('/\s*\/?>$/', ' value="' . $value . '" readonly="readonly">', $tag);
+            function ($m) use ($attributes) {
+                return preg_replace('/\s*\/?>$/', $attributes, preg_replace('/\s(value|readonly)="[^"]*"/', '', $m[0]));
             },
             (string) $event->get('answers'),
             1,
             $count
         );
         if ($count) {
-            $event->set('answers', $html . '<div class="form-text text-muted">' . $this->t('Taken from your account, cannot be changed.', 'html') . '</div>');
-        }
-    }
-
-    /** An editable field (kcPhone) gets the value from Keycloak once, while the person has not typed anything */
-    private function suggestValue($event, $sid, $field)
-    {
-        $values = $this->trustedValues($sid, null, true);
-        if (!isset($values[$field]) || trim((string) ($_SESSION['responses_' . $sid][$field] ?? '')) !== '') {
-            return;
-        }
-        $raw = $this->fitValidation((int) $event->get('qid'), $values[$field]);
-        $_SESSION['responses_' . $sid][$field] = $raw;
-        $value = CHtml::encode($raw);
-        $html = preg_replace_callback(
-            '/<input\b[^>]*\bid="answer' . preg_quote($field, '/') . '"[^>]*>/',
-            function ($m) use ($value) {
-                $tag = preg_replace('/\svalue="[^"]*"/', '', $m[0]);
-                return preg_replace('/\s*\/?>$/', ' value="' . $value . '">', $tag);
-            },
-            (string) $event->get('answers'),
-            1,
-            $count
-        );
-        if ($count) {
-            $event->set('answers', $html . '<div class="form-text text-muted">' . $this->t('Taken from your account, correct it if needed.', 'html') . '</div>');
+            $note = $locked
+                ? $this->t('Taken from your account, cannot be changed.', 'html')
+                : $this->t('Taken from your account, correct it if needed.', 'html');
+            $event->set('answers', $html . '<div class="form-text text-muted">' . $note . '</div>');
         }
     }
 
@@ -1038,23 +1028,22 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
     /** Redirects to the provider, remembering where to come back; $silent: prompt=none */
     private function startLogin($sid, $silent = false)
     {
-        try {
-            $this->requireConfigured();
-            $provider = $this->discovery();
-        } catch (Exception $e) {
-            $this->log('Sign-in not started: ' . $e->getMessage(), CLogger::LEVEL_ERROR);
-            $this->deny($sid, true, $this->errorText('unavailable'), true);
-        }
         $request = App()->request;
         $return = $request->isPostRequest
             ? App()->createUrl('survey/index', array('sid' => $sid, 'lang' => App()->language))
             : $request->getRequestUri();
-        $this->redirectToProvider($provider, array('sid' => $sid, 'return' => $return, 'silent' => (bool) $silent), $silent);
+        try {
+            $this->redirectToProvider(array('sid' => $sid, 'return' => $return, 'silent' => (bool) $silent), $silent);
+        } catch (Exception $e) {
+            $this->log('Sign-in not started: ' . $e->getMessage(), CLogger::LEVEL_ERROR);
+            $this->deny($sid, true, $this->errorText('unavailable'), true);
+        }
     }
 
-    /** Remembers the sign-in in progress and sends the browser to the provider */
-    private function redirectToProvider(array $provider, array $item, $silent = false)
+    /** Remembers the sign-in in progress and sends the browser to the provider; throws when the provider is not usable */
+    private function redirectToProvider(array $item, $silent = false)
     {
+        $provider = $this->provider();
         $state = $this->randomString(32);
         $verifier = $this->randomString(64);
         $nonce = $this->randomString(32);
@@ -1080,8 +1069,7 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         if ($silent) {
             $params['prompt'] = 'none';
         }
-        $endpoint = $provider['authorization_endpoint'];
-        App()->getController()->redirect($endpoint . (strpos($endpoint, '?') === false ? '?' : '&') . http_build_query($params, '', '&', PHP_QUERY_RFC3986));
+        App()->getController()->redirect($this->withQuery($provider['authorization_endpoint'], $params));
     }
 
     /** index.php/plugins/direct/plugin/KeycloakSurveyAndAdminAccess/function/callback|logout|admin */
@@ -1132,21 +1120,15 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
             $this->forgetPerson();
             App()->getController()->redirect($return);
         }
-        if ($error !== '') {
-            $this->log(sprintf('Survey %d: provider returned %s: %s', $sid, $error, (string) $request->getQuery('error_description', '')), CLogger::LEVEL_WARNING);
-            $this->failTo($sid, $return, $error === 'access_denied' ? 'cancelled' : 'failed');
-        }
-        try {
-            $this->requireConfigured();
-            $claims = $this->exchangeCode((string) $request->getQuery('code', ''), $pending);
-            $identity = $this->identityFromClaims($claims);
-        } catch (Exception $e) {
-            $this->log(sprintf('Survey %d: sign-in failed: %s', $sid, $e->getMessage()), CLogger::LEVEL_ERROR);
+        $result = $this->signIn($pending, sprintf('Survey %d', $sid));
+        if (!is_array($result)) {
             if ($silent) {
                 $this->forgetPerson();
             }
-            $this->failTo($sid, $return, 'failed');
+            $_SESSION[self::SESSION_KEY]['errors'][$sid] = $result;
+            App()->getController()->redirect($return);
         }
+        $identity = $result['identity'];
         if (is_array($previous) && (string) ($previous['id'] ?? '') !== $identity['id']) {
             // Somebody else now: what the previous person started is not theirs
             $this->forgetPerson();
@@ -1171,25 +1153,42 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         $sid = (int) App()->request->getQuery('sid', 0);
         $this->forgetPerson();
         $back = App()->createAbsoluteUrl('survey/index', array('sid' => $sid));
+        $this->endProviderSession(array('post_logout_redirect_uri' => $back));
+        App()->getController()->redirect($back);
+    }
+
+    /** Sends the browser to end the provider session too; returns when the provider has no such address */
+    private function endProviderSession(array $params)
+    {
         try {
             $provider = $this->discovery();
             if (!empty($provider['end_session_endpoint'])) {
-                $endpoint = $provider['end_session_endpoint'];
-                App()->getController()->redirect($endpoint . (strpos($endpoint, '?') === false ? '?' : '&') . http_build_query(array(
-                    'client_id' => $this->conf('clientId'),
-                    'post_logout_redirect_uri' => $back,
-                ), '', '&', PHP_QUERY_RFC3986));
+                App()->getController()->redirect($this->withQuery($provider['end_session_endpoint'], array('client_id' => $this->conf('clientId')) + $params));
             }
         } catch (Exception $e) {
             $this->log('Logout at the provider skipped: ' . $e->getMessage(), CLogger::LEVEL_WARNING);
         }
-        App()->getController()->redirect($back);
     }
 
-    private function failTo($sid, $return, $error)
+    /**
+     * The answer of the provider in the callback.
+     * @return array{identity: array, idToken: string}|string the person, or the code for errorText()
+     */
+    private function signIn(array $pending, $what)
     {
-        $_SESSION[self::SESSION_KEY]['errors'][$sid] = $error;
-        App()->getController()->redirect($return);
+        $request = App()->request;
+        $error = (string) $request->getQuery('error', '');
+        if ($error !== '') {
+            $this->log(sprintf('%s: provider returned %s: %s', $what, $error, (string) $request->getQuery('error_description', '')), CLogger::LEVEL_WARNING);
+            return $error === 'access_denied' ? 'cancelled' : 'failed';
+        }
+        try {
+            $claims = $this->exchangeCode((string) $request->getQuery('code', ''), $pending);
+            return array('identity' => $this->identityFromClaims($claims), 'idToken' => $claims['idToken']);
+        } catch (Exception $e) {
+            $this->log(sprintf('%s: sign-in failed: %s', $what, $e->getMessage()), CLogger::LEVEL_ERROR);
+            return 'failed';
+        }
     }
 
     /**
@@ -1201,7 +1200,7 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         if ($code === '') {
             throw new Exception('no code in the response');
         }
-        $provider = $this->discovery();
+        $provider = $this->provider();
         $clientId = $this->conf('clientId');
         list($status, $body) = $this->http($provider['token_endpoint'], array(
             'grant_type' => 'authorization_code',
@@ -1438,40 +1437,29 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
             App()->getController()->redirect($login);
         }
         try {
-            $this->requireConfigured();
-            $provider = $this->discovery();
+            $this->redirectToProvider(array('admin' => true, 'sid' => 0, 'return' => $login));
         } catch (Exception $e) {
             $this->log('Admin sign-in not started: ' . $e->getMessage(), CLogger::LEVEL_ERROR);
             $this->adminFail($this->errorText('unavailable'));
         }
-        $this->redirectToProvider($provider, array('admin' => true, 'sid' => 0, 'return' => $login));
     }
 
     /** Back from the provider: checks the conditions and hands over to the login of LimeSurvey */
     private function adminCallback(array $pending)
     {
-        $request = App()->request;
-        $error = (string) $request->getQuery('error', '');
-        if ($error !== '') {
-            $this->log(sprintf('Admin sign-in: provider returned %s: %s', $error, (string) $request->getQuery('error_description', '')), CLogger::LEVEL_WARNING);
-            $this->adminFail($this->errorText($error === 'access_denied' ? 'cancelled' : 'failed'));
-        }
         if (!$this->adminEnabled()) {
             $this->adminFail($this->t('Sign-in to the admin panel with Keycloak is switched off.'));
         }
-        try {
-            $this->requireConfigured();
-            $claims = $this->exchangeCode((string) $request->getQuery('code', ''), $pending);
-            $identity = $this->identityFromClaims($claims);
-        } catch (Exception $e) {
-            $this->log('Admin sign-in failed: ' . $e->getMessage(), CLogger::LEVEL_ERROR);
-            $this->adminFail($this->errorText('failed'));
+        $result = $this->signIn($pending, 'Admin sign-in');
+        if (!is_array($result)) {
+            $this->adminFail($this->errorText($result));
         }
+        $identity = $result['identity'];
         if (!$this->adminAllowed($identity)) {
             $this->log(sprintf('Admin sign-in: access denied for "%s"', $identity['username']), CLogger::LEVEL_INFO);
             $this->adminFail(sprintf($this->t('%s, you have no access to the admin panel. Ask the administrator of LimeSurvey.'), $identity['name'] !== '' ? $identity['name'] : $identity['username']));
         }
-        $_SESSION[self::SESSION_KEY]['admin'] = array('identity' => $identity, 'idToken' => $claims['idToken'], 'time' => time());
+        $_SESSION[self::SESSION_KEY]['admin'] = array('identity' => $identity, 'idToken' => $result['idToken'], 'time' => time());
         App()->getController()->redirect(App()->createUrl('admin/authentication/sa/login'));
     }
 
@@ -1520,28 +1508,32 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         $pending = $_SESSION[self::SESSION_KEY]['admin'] ?? null;
         unset($_SESSION[self::SESSION_KEY]['admin']);
         if (!is_array($pending) || time() - (int) $pending['time'] > self::ADMIN_TTL || !$this->adminEnabled()) {
-            $_SESSION[self::SESSION_KEY]['adminFailed'] = 1;
-            $this->setAuthFailure(self::ERROR_UNKNOWN_IDENTITY, $this->t('The sign-in has expired. Please try again.'));
+            $this->refuse(self::ERROR_UNKNOWN_IDENTITY, $this->t('The sign-in has expired. Please try again.'));
             return;
         }
         $person = $pending['identity'];
         if (!$this->adminAllowed($person)) {
-            $_SESSION[self::SESSION_KEY]['adminFailed'] = 1;
-            $this->setAuthFailure(self::ERROR_AUTH_METHOD_INVALID, $this->t('You have no access to the admin panel.'));
+            $this->refuse(self::ERROR_AUTH_METHOD_INVALID, $this->t('You have no access to the admin panel.'));
             return;
         }
         $message = '';
         $user = $this->adminUser($person, $message);
         if (!$user) {
             $this->log(sprintf('Admin sign-in of "%s": %s', $person['username'], $message), CLogger::LEVEL_WARNING);
-            $_SESSION[self::SESSION_KEY]['adminFailed'] = 1;
-            $this->setAuthFailure(self::ERROR_USERNAME_INVALID, $message);
+            $this->refuse(self::ERROR_USERNAME_INVALID, $message);
             return;
         }
         $this->log(sprintf('Admin sign-in of "%s" as user %d "%s"', $person['username'], $user->uid, $user->users_name), CLogger::LEVEL_INFO);
         $_SESSION[self::SESSION_KEY]['adminIdToken'] = $pending['idToken'];
         $this->setUsername($user->users_name);
         $this->setAuthSuccess($user);
+    }
+
+    /** The login of LimeSurvey fails; the login page then shows the form once (no loop with "Keycloak only") */
+    private function refuse($code, $message)
+    {
+        $_SESSION[self::SESSION_KEY]['adminFailed'] = 1;
+        $this->setAuthFailure($code, $message);
     }
 
     /**
@@ -1606,23 +1598,12 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         if ($this->logoutIdToken === null) {
             return;
         }
-        $params = array(
-            'client_id' => $this->conf('clientId'),
-            'post_logout_redirect_uri' => App()->createAbsoluteUrl('admin/authentication/sa/login'),
-        );
+        $params = array('post_logout_redirect_uri' => App()->createAbsoluteUrl('admin/authentication/sa/login'));
         if ($this->logoutIdToken !== '') {
             $params['id_token_hint'] = $this->logoutIdToken;
         }
         $this->logoutIdToken = null;
-        try {
-            $provider = $this->discovery();
-            if (!empty($provider['end_session_endpoint'])) {
-                $endpoint = $provider['end_session_endpoint'];
-                App()->getController()->redirect($endpoint . (strpos($endpoint, '?') === false ? '?' : '&') . http_build_query($params, '', '&', PHP_QUERY_RFC3986));
-            }
-        } catch (Exception $e) {
-            $this->log('Logout at the provider skipped: ' . $e->getMessage(), CLogger::LEVEL_WARNING);
-        }
+        $this->endProviderSession($params);
     }
 
     private function renderAdminHelp()
@@ -1658,21 +1639,15 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
             }
         }
         // A GET may be repeated: one retry when a proxy in front of the provider fails for a moment
-        for ($attempt = 1;; $attempt++) {
-            try {
-                list($status, $body) = $this->http($issuer . '/.well-known/openid-configuration');
-            } catch (Exception $e) {
-                if ($attempt < 2) {
-                    usleep(300000);
-                    continue;
-                }
-                throw $e;
-            }
-            if ($attempt < 2 && in_array($status, array(502, 503, 504), true)) {
-                usleep(300000);
-                continue;
-            }
-            break;
+        $url = $issuer . '/.well-known/openid-configuration';
+        try {
+            list($status, $body) = $this->http($url);
+        } catch (Exception $e) {
+            $status = 0;
+        }
+        if (in_array($status, array(0, 502, 503, 504), true)) {
+            usleep(300000);
+            list($status, $body) = $this->http($url);
         }
         $json = json_decode($body, true);
         if ($status !== 200 || !is_array($json)) {
@@ -1733,7 +1708,13 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         return array($status, (string) $body);
     }
 
-    private function requireConfigured()
+    private function isConfigured()
+    {
+        return $this->conf('issuer') !== '' && $this->conf('clientId') !== '' && $this->conf('clientSecret') !== '';
+    }
+
+    /** Provider metadata, when the plugin is configured to use it; throws otherwise */
+    private function provider()
     {
         foreach (array('issuer', 'clientId', 'clientSecret') as $key) {
             if ($this->conf($key) === '') {
@@ -1743,6 +1724,7 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         if (!$this->secureUrl($this->conf('issuer'))) {
             throw new Exception('the issuer address must start with https://');
         }
+        return $this->discovery();
     }
 
     /**
@@ -1766,6 +1748,11 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         return App()->createAbsoluteUrl('plugins/direct', array('plugin' => get_class($this), 'function' => 'callback'));
     }
 
+    private function withQuery($url, array $params)
+    {
+        return $url . (strpos($url, '?') === false ? '?' : '&') . http_build_query($params, '', '&', PHP_QUERY_RFC3986);
+    }
+
     private function scopes()
     {
         $scopes = preg_split('/[\s,]+/', $this->conf('scopes'), -1, PREG_SPLIT_NO_EMPTY);
@@ -1780,17 +1767,13 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
     /** A setting: config.php first, then the settings page */
     private function conf($key)
     {
-        $fixed = $this->fixedConfig();
-        if (array_key_exists($key, $fixed)) {
-            $value = $fixed[$key];
-        } else {
-            $value = $this->get($key, null, null, $this->settings[$key]['default'] ?? '');
+        if (!array_key_exists($key, $this->confCache)) {
+            $fixed = $this->fixedConfig();
+            $value = array_key_exists($key, $fixed) ? $fixed[$key] : $this->get($key, null, null, $this->settings[$key]['default'] ?? '');
+            $value = is_scalar($value) ? trim((string) $value) : '';
+            $this->confCache[$key] = $key === 'issuer' ? rtrim($value, '/') : $value;
         }
-        $value = is_scalar($value) ? trim((string) $value) : '';
-        if ($key === 'issuer') {
-            $value = rtrim($value, '/');
-        }
-        return $value;
+        return $this->confCache[$key];
     }
 
     private function fixedConfig()
@@ -1801,8 +1784,18 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
 
     private function surveyMode($sid)
     {
-        // Any non-zero value means "on"
-        return (int) $this->get('mode', 'Survey', (int) $sid, self::MODE_OFF) > 0 ? self::MODE_ON : self::MODE_OFF;
+        $sid = (int) $sid;
+        if (!isset($this->modeCache[$sid])) {
+            // Any non-zero value means "on"
+            $this->modeCache[$sid] = (int) $this->get('mode', 'Survey', $sid, self::MODE_OFF) > 0 ? self::MODE_ON : self::MODE_OFF;
+        }
+        return $this->modeCache[$sid];
+    }
+
+    /** A text box for conditions */
+    private function rulesBox($rows, $placeholder)
+    {
+        return array('rows' => $rows, 'style' => 'font-family:monospace', 'placeholder' => $placeholder);
     }
 
     /** Claim by dotted path, from the ID token, then from the access token */
