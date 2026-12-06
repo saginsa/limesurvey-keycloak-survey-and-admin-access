@@ -8,9 +8,9 @@
         <author>saginsa</author>
         <authorUrl>https://github.com/saginsa</authorUrl>
         <supportUrl>https://github.com/saginsa/limesurvey-keycloak-survey-and-admin-access/issues</supportUrl>
-        <version>1.1.1</version>
+        <version>1.2.0</version>
         <license>GNU General Public License version 3 or later</license>
-        <description><![CDATA[Keycloak / OpenID Connect sign-in for LimeSurvey: only signed-in people take the surveys where it is switched on, and optionally a "Sign in with Keycloak" button for the admin panel. Who gets in is set by Allow / Deny conditions on the token (roles, directory groups); questions coded kcEmail, kcName, etc. are filled from the account.<br>Вход через Keycloak / OpenID Connect в LimeSurvey: выбранные опросы проходят только вошедшие, по желанию — кнопка «Войти через Keycloak» в админку. Кого пускать, задают условия «Кого пускать» / «Кого не пускать» по данным токена (роли, группы каталога); вопросы с кодами kcEmail, kcName и др. заполняются из учётной записи.]]></description>
+        <description><![CDATA[Keycloak / OpenID Connect sign-in for LimeSurvey: only signed-in people take the surveys where it is switched on, and optionally the admin panel (a "Sign in with Keycloak" button or Keycloak only). Who gets in is set by Allow / Deny conditions on the token (roles, directory groups); questions coded kcEmail, kcName, etc. are filled from the account.<br>Вход через Keycloak / OpenID Connect в LimeSurvey: выбранные опросы проходят только вошедшие, по желанию — вход в админку (кнопка «Войти через Keycloak» или только Keycloak). Кого пускать, задают условия «Кого пускать» / «Кого не пускать» по данным токена (роли, группы каталога); вопросы с кодами kcEmail, kcName и др. заполняются из учётной записи.]]></description>
     </metadata>
 
     <compatibility>

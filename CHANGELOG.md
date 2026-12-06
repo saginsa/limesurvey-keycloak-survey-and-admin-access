@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 — 2026-12-06
+
+- Admin panel: the setting *Sign-in with Keycloak* has a third mode, *Keycloak only* — the login page goes
+  straight to Keycloak. The usual form stays at `admin/authentication/sa/login?direct=1` (local administrator,
+  Keycloak down). After a failed sign-in or signing out the page is shown once, with the button, so there is
+  no loop. Existing settings keep their meaning (On = button above the form).
+
 ## 1.1.1 — 2026-12-06
 
 - `kcPhone` follows the question's validation: when the account value does not pass it, only the digits are

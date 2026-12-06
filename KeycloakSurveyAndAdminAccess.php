@@ -23,7 +23,9 @@
  *  OpenID Connect Core 3.1.3.7) → person and claims stored in the PHP session → back to the survey page.
  *
  * Admin panel (optional, plugin settings → "Sign-in to the admin panel"): a "Sign in with Keycloak" button
- * above the usual login form; the same "allow"/"deny" conditions decide who gets in (empty "allow" — nobody).
+ * above the usual login form, or "Keycloak only" — the login page goes straight to the provider and the form
+ * stays at admin/authentication/sa/login?direct=1 (local administrator, provider down);
+ * the same "allow"/"deny" conditions decide who gets in (empty "allow" — nobody).
  * The LimeSurvey user is found by login (case ignored), then by verified e-mail, or created. Signing out of
  * LimeSurvey ends the provider session too.
  *  plugins/direct?…&function=admin → provider → callback → admin/authentication/sa/login (beforeLogin,
@@ -83,6 +85,12 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
 
     /** Seconds between coming back from the provider and the admin login */
     private const ADMIN_TTL = 300;
+    /** "Sign-in to the admin panel": off, a button above the form, straight to the provider */
+    public const ADMIN_OFF = 0;
+    public const ADMIN_BUTTON = 1;
+    public const ADMIN_ONLY = 2;
+    /** Seconds the usual form stays shown after ?direct=1 (failed password, language switch) */
+    private const DIRECT_TTL = 900;
 
     /** Settings that can be fixed in config.php */
     private const CONFIG_KEYS = array(
@@ -162,10 +170,17 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         $settings['deny']['help'] = $this->t('One condition per line; one matching line refuses, even when the person is allowed.');
         $settings['deny']['htmlOptions'] = array('rows' => 3, 'style' => 'font-family:monospace', 'placeholder' => 'ldap_dn = *,OU=Bots,*');
         $settings['rulesHelp']['content'] = $this->renderRulesHelp();
+        $direct = App()->createAbsoluteUrl('admin/authentication/sa/login', array('direct' => 1));
         $settings['adminHeader']['content'] = '<h2 class="h5 mt-3 mb-1">' . $this->t('Sign-in to the admin panel', 'html') . '</h2>'
-            . '<div class="form-text mb-2">' . $this->t('A "Sign in with Keycloak" button above the login form. The usual form stays, for example for the local administrator when the provider is down.', 'html') . '</div>';
-        $settings['adminLogin']['label'] = $this->t('Button on the login form');
-        $settings['adminLogin']['options'] = array(0 => $this->t('Off'), 1 => $this->t('On'));
+            . '<div class="form-text mb-2">' . $this->t('A "Sign in with Keycloak" button above the login form, or Keycloak only. The usual form always stays, for example for the local administrator when the provider is down.', 'html') . '</div>';
+        $settings['adminLogin']['label'] = $this->t('Sign-in with Keycloak');
+        $settings['adminLogin']['options'] = array(
+            self::ADMIN_OFF => $this->t('Off'),
+            self::ADMIN_BUTTON => $this->t('Button above the login form'),
+            self::ADMIN_ONLY => $this->t('Keycloak only: the login page goes straight to Keycloak'),
+        );
+        $settings['adminLogin']['help'] = $this->t('With "Keycloak only" the usual form is still at this address — save it:', 'html')
+            . ' <code>' . CHtml::encode($direct) . '</code>';
         $settings['adminAllow']['label'] = $this->t('Allow to the admin panel');
         $settings['adminAllow']['help'] = $this->t('Same conditions as for surveys. Empty — nobody: the admin panel is never open to everybody who can sign in.');
         $settings['adminAllow']['htmlOptions'] = array('rows' => 3, 'style' => 'font-family:monospace', 'placeholder' => 'resource_access.limesurvey.roles = LimeSurvey-Users');
@@ -229,7 +244,11 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         if (array_key_exists('maxAuthAge', $settings)) {
             $settings['maxAuthAge'] = max(1, (int) $settings['maxAuthAge']);
         }
-        foreach (array('adminLogin', 'adminCreateUsers', 'adminCreateSurveys') as $key) {
+        if (array_key_exists('adminLogin', $settings)) {
+            $mode = (int) $settings['adminLogin'];
+            $settings['adminLogin'] = in_array($mode, array(self::ADMIN_BUTTON, self::ADMIN_ONLY), true) ? $mode : self::ADMIN_OFF;
+        }
+        foreach (array('adminCreateUsers', 'adminCreateSurveys') as $key) {
             if (array_key_exists($key, $settings)) {
                 $settings[$key] = (int) $settings[$key] ? 1 : 0;
             }
@@ -1102,16 +1121,59 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
 
     // ------------------------------------------------------------------ admin panel
 
-    private function adminEnabled()
+    private function adminMode()
     {
-        return (int) $this->conf('adminLogin') === 1;
+        $mode = (int) $this->conf('adminLogin');
+        return in_array($mode, array(self::ADMIN_BUTTON, self::ADMIN_ONLY), true) ? $mode : self::ADMIN_OFF;
     }
 
-    /** The button above the usual login form */
+    private function adminEnabled()
+    {
+        return $this->adminMode() !== self::ADMIN_OFF;
+    }
+
+    /**
+     * "Keycloak only": the login page goes straight to the provider, unless the usual form is asked for
+     * (?direct=1, remembered for a while: a wrong password or a language switch comes back without it)
+     * or the page shows an error of a sign-in that has just failed (no loop with the provider).
+     */
+    private function wantsProvider()
+    {
+        if ($this->adminMode() !== self::ADMIN_ONLY || App()->request->getIsPostRequest() || App()->request->getIsAjaxRequest()) {
+            return false;
+        }
+        $session =& $_SESSION[self::SESSION_KEY];
+        if ((string) App()->request->getQuery('direct', '') === '1') {
+            $session['direct'] = time();
+            return false;
+        }
+        if (time() - (int) ($session['direct'] ?? 0) < self::DIRECT_TTL) {
+            return false;
+        }
+        if (!empty($session['adminFailed'])) {
+            unset($session['adminFailed']);
+            return false;
+        }
+        // A failed password, a refusal, or "Logout successful": this page is shown once, with the button
+        if (App()->user->hasFlash('error') || App()->user->hasFlash('loginmessage')) {
+            return false;
+        }
+        foreach ((array) App()->session['aFlashMessage'] as $flash) {
+            if (($flash['type'] ?? '') === 'error') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The button above the usual login form; with "Keycloak only" — straight to the provider */
     public function newLoginForm()
     {
         if (!$this->adminEnabled()) {
             return;
+        }
+        if ($this->wantsProvider()) {
+            $this->startAdminLogin();
         }
         $url = App()->createUrl('plugins/direct', array('plugin' => get_class($this), 'function' => 'admin'));
         $html = '<div class="mb-3" id="keycloak-admin-login"><a class="btn btn-outline-primary w-100" href="' . CHtml::encode($url) . '">'
@@ -1183,6 +1245,7 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
     private function adminFail($message)
     {
         unset($_SESSION[self::SESSION_KEY]['admin']);
+        $_SESSION[self::SESSION_KEY]['adminFailed'] = 1;
         App()->setFlashMessage($message, 'error');
         App()->getController()->redirect(App()->createUrl('admin/authentication/sa/login'));
     }
@@ -1212,11 +1275,13 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         $pending = $_SESSION[self::SESSION_KEY]['admin'] ?? null;
         unset($_SESSION[self::SESSION_KEY]['admin']);
         if (!is_array($pending) || time() - (int) $pending['time'] > self::ADMIN_TTL || !$this->adminEnabled()) {
+            $_SESSION[self::SESSION_KEY]['adminFailed'] = 1;
             $this->setAuthFailure(self::ERROR_UNKNOWN_IDENTITY, $this->t('The sign-in has expired. Please try again.'));
             return;
         }
         $person = $pending['identity'];
         if (!$this->adminAllowed($person)) {
+            $_SESSION[self::SESSION_KEY]['adminFailed'] = 1;
             $this->setAuthFailure(self::ERROR_AUTH_METHOD_INVALID, $this->t('You have no access to the admin panel.'));
             return;
         }
@@ -1224,6 +1289,7 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         $user = $this->adminUser($person, $message);
         if (!$user) {
             $this->log(sprintf('Admin sign-in of "%s": %s', $person['username'], $message), CLogger::LEVEL_WARNING);
+            $_SESSION[self::SESSION_KEY]['adminFailed'] = 1;
             $this->setAuthFailure(self::ERROR_USERNAME_INVALID, $message);
             return;
         }
@@ -1320,6 +1386,7 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         $items = array(
             $this->t('The user in LimeSurvey: the one with the same login (preferred_username, case ignored), otherwise the only one with the same e-mail (when the provider says it is verified), otherwise a new one if "Create the user" is on.', 'html'),
             $this->t('The first administrator (user id 1) signs in with the form only — keep it for the case the provider is down.', 'html'),
+            $this->t('"Keycloak only" is not a lock: the usual form stays at the address with ?direct=1, and the passwords of LimeSurvey users keep working there. After a failed sign-in and after signing out the login page is shown once, with the button.', 'html'),
             $this->t('Groups of the directory as roles: in the realm, User federation → the LDAP provider → Mappers → add a mapper of type role-ldap-mapper, "LDAP Roles DN" = the folder with the groups, "Use Realm Roles Mapping" off, "Client ID" = this client. The members of a group then get the client role with the name of the group:', 'html')
                 . ' <code>resource_access.&lt;client&gt;.roles = &lt;group&gt;</code>',
             $this->t('Signing out of LimeSurvey also ends the session in Keycloak and comes back to the login page; that address must be allowed in "Valid post logout redirect URIs" of the client:', 'html')

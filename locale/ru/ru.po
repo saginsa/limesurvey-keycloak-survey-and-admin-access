@@ -298,11 +298,20 @@ msgstr "Вход"
 msgid "Sign-in to the admin panel"
 msgstr "Вход в админку"
 
-msgid "A \"Sign in with Keycloak\" button above the login form. The usual form stays, for example for the local administrator when the provider is down."
-msgstr "Кнопка «Войти через Keycloak» над формой входа. Обычная форма остаётся — например, для локального администратора на случай, если провайдер недоступен."
+msgid "A \"Sign in with Keycloak\" button above the login form, or Keycloak only. The usual form always stays, for example for the local administrator when the provider is down."
+msgstr "Кнопка «Войти через Keycloak» над формой входа или вход только через Keycloak. Обычная форма остаётся всегда — например, для локального администратора на случай, если провайдер недоступен."
 
-msgid "Button on the login form"
-msgstr "Кнопка на форме входа"
+msgid "Sign-in with Keycloak"
+msgstr "Вход через Keycloak"
+
+msgid "Button above the login form"
+msgstr "Кнопка над формой входа"
+
+msgid "Keycloak only: the login page goes straight to Keycloak"
+msgstr "Только Keycloak: страница входа сразу ведёт в Keycloak"
+
+msgid "With \"Keycloak only\" the usual form is still at this address — save it:"
+msgstr "В режиме «Только Keycloak» обычная форма остаётся по этому адресу — сохраните его:"
 
 msgid "Off"
 msgstr "Выключена"
@@ -373,6 +382,9 @@ msgstr "Пользователь LimeSurvey: с тем же логином (pref
 
 msgid "The first administrator (user id 1) signs in with the form only — keep it for the case the provider is down."
 msgstr "Первый администратор (пользователь с id 1) входит только через форму — оставьте его на случай, если провайдер недоступен."
+
+msgid "\"Keycloak only\" is not a lock: the usual form stays at the address with ?direct=1, and the passwords of LimeSurvey users keep working there. After a failed sign-in and after signing out the login page is shown once, with the button."
+msgstr "«Только Keycloak» — не замок: обычная форма остаётся по адресу с ?direct=1, и пароли пользователей LimeSurvey там по-прежнему работают. После неудачного входа и после выхода страница входа показывается один раз, с кнопкой."
 
 msgid "Groups of the directory as roles: in the realm, User federation → the LDAP provider → Mappers → add a mapper of type role-ldap-mapper, \"LDAP Roles DN\" = the folder with the groups, \"Use Realm Roles Mapping\" off, \"Client ID\" = this client. The members of a group then get the client role with the name of the group:"
 msgstr "Группы каталога как роли: в realm — User federation → провайдер LDAP → Mappers → добавить маппер типа role-ldap-mapper, «LDAP Roles DN» = папка с группами, «Use Realm Roles Mapping» выключено, «Client ID» = этот клиент. Тогда участники группы получают роль клиента с именем группы:"

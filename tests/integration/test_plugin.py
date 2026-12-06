@@ -549,6 +549,46 @@ check("You have no user in LimeSurvey" in body and not ls_user("bob"), "no user 
 set_admin(adminAllow="realm_access.roles = survey-takers\nbroken line")
 _, url, body = admin_kc("alice", "alice-pw")
 check("no access to the admin panel" in body, "broken condition: nobody gets in")
+step("Admin panel: Keycloak only")
+LOGIN = "/admin/authentication/sa/login"
+set_admin(adminLogin="2", adminAllow="realm_access.roles = survey-takers", adminDeny="", adminCreateUsers="1")
+status, _, body, _ = admin.get(configure)
+check("Keycloak only" in body and "direct" in body, "plugin page: the Keycloak only mode and the address of the form")
+b = Browser()
+status, url, body, _ = b.get(LOGIN)
+check(url.startswith("http://keycloak:18080/") and 'id="kc-form-login"' in body, "the login page goes straight to Keycloak", url)
+status, url, body, _ = b.keycloak_login(body, "alice", "alice-pw")
+check("authentication/sa/logout" in body and no_php_errors(body), "alice is in the admin panel without the form", url)
+status, url, _, headers = b.get("/admin/authentication/sa/logout", follow=False)
+check(headers.get("Location", "").startswith(ISSUER + "/protocol/openid-connect/logout"), "sign-out still ends the Keycloak session")
+b.get(headers.get("Location", ""))
+status, url, body, _ = b.get(LOGIN)
+check(url.startswith("http://keycloak:18080/"), "next visit after signing out goes to Keycloak again", url)
+
+b = Browser()
+status, url, body, _ = b.get(LOGIN)
+status, url, body, _ = b.keycloak_login(body, "bob", "bob-pw")
+check("no access to the admin panel" in body and not url.startswith("http://keycloak") and 'name="password"' in body,
+      "refused: the form with the error is shown, no loop back to Keycloak", url)
+
+b = Browser()
+status, url, html, _ = b.get(LOGIN + "?direct=1")
+check(not url.startswith("http://keycloak") and 'name="password"' in html and "keycloak-admin-login" in html,
+      "?direct=1: the usual form with the button", url)
+status, url, body, _ = b.get(LOGIN)
+check(not url.startswith("http://keycloak") and 'name="password"' in body, "?direct=1 is remembered for a while (language switch, wrong password)", url)
+_, url, body, _ = b.post(LOGIN, {
+    "YII_CSRF_TOKEN": csrf(html), "authMethod": "Authdb", "user": ADMIN, "password": "wrong",
+    "loginlang": "default", "action": "login", "width": "1600", "login_submit": "login"})
+check(not url.startswith("http://keycloak") and 'name="password"' in body, "wrong password: back to the form, not to Keycloak", url)
+_, url, body, _ = b.post(LOGIN, {
+    "YII_CSRF_TOKEN": csrf(body), "authMethod": "Authdb", "user": ADMIN, "password": PASSWORD,
+    "loginlang": "default", "action": "login", "width": "1600", "login_submit": "login"})
+check("authentication/sa/logout" in body, "the local administrator signs in through ?direct=1")
+
+set_admin(adminLogin="1")
+status, url, body, _ = Browser().get(LOGIN)
+check(not url.startswith("http://keycloak") and "keycloak-admin-login" in body, "back to the button: no redirect", url)
 set_admin(adminLogin="0", adminAllow="", adminDeny="", adminCreateUsers="1")
 check(admin_login(), "the usual form still works for the local administrator")
 

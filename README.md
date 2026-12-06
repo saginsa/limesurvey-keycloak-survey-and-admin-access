@@ -9,8 +9,9 @@ access by roles, Active Directory / LDAP groups or any token claim · English an
   folder, an e-mail domain, a login.
 - **Who answered.** Questions with the codes `kcEmail`, `kcName`, `kcLogin`, … are filled from the account and
   cannot be changed by the respondent.
-- **Admin panel (optional).** A *Sign in with Keycloak* button on the LimeSurvey login page, for the people the
-  admin conditions allow. The usual login form stays.
+- **Admin panel (optional).** A *Sign in with Keycloak* button on the LimeSurvey login page, or *Keycloak only*:
+  the login page goes straight to Keycloak. Only the people the admin conditions allow get in. The usual login
+  form always stays (at `?direct=1` in the *Keycloak only* mode).
 
 ## Quick start
 
@@ -86,8 +87,39 @@ Give a **short free text** question one of these codes (case does not matter):
 
 ## Admin panel
 
-Plugin settings → *Sign-in to the admin panel*: turn on the button and fill *Allow to the admin panel*.
+Plugin settings → *Sign-in to the admin panel*: choose the mode and fill *Allow to the admin panel*.
 **An empty Allow lets nobody in** — the admin panel is never open to everybody who can sign in.
+
+| *Sign-in with Keycloak* | Login page |
+|---|---|
+| Off | the usual form |
+| Button above the login form | the button and the usual form below it |
+| Keycloak only | goes straight to Keycloak; the usual form is at `…/index.php/admin/authentication/sa/login?direct=1` |
+
+*Keycloak only* works like the SSO-only login of Nextcloud: people never see the LimeSurvey form, while the local
+administrator still has a way in when Keycloak is down.
+
+### The usual login form in the *Keycloak only* mode
+
+Open the login page with `direct=1`:
+
+```
+https://<your LimeSurvey>/index.php/admin/authentication/sa/login?direct=1
+```
+
+(with `urlFormat = get` — `…/index.php?r=admin/authentication/sa/login&direct=1`). The page shows the usual form
+with the *Sign in with Keycloak* button above it, exactly as in the *Button* mode. The address is also shown in the
+plugin settings, right under the mode. Save it as a bookmark before you switch the mode on.
+
+- Use it for the first administrator (user id 1) and other local users, or for everybody when Keycloak is down.
+- Every authentication method of LimeSurvey keeps working there (database users, the LDAP plugin): the plugin only
+  skips the redirect, it does not check the form. *Keycloak only* is therefore not a lock — to keep people out of
+  the form, remove their LimeSurvey password or user.
+- `direct=1` is remembered for 15 minutes in the browser session, so a wrong password or switching the language
+  brings the form back, not Keycloak.
+- After a failed sign-in through Keycloak, a refusal (no access, no user, provider down) or signing out, the login
+  page is shown once, with the button and the error, instead of sending the person back to Keycloak in a loop.
+- Signing out after the form leads to the login page and then, at the next visit, to Keycloak again.
 
 - The LimeSurvey user is the one with the same login (case ignored), otherwise the only one with the same
   verified e-mail. Users created by the LDAP plugin keep working.
@@ -202,7 +234,15 @@ GPL-3.0-or-later, see [LICENSE.txt](LICENSE.txt).
 - Вопросы с кодами `kcEmail`, `kcName`, `kcLogin` и др. заполняются из учётной записи, изменить их нельзя;
   телефон (`kcPhone`) только подставляется — его можно исправить; при проверке формата у вопроса номер
   подгоняется под неё (только цифры).
-- Вход в админку — кнопкой «Войти через Keycloak»; обычная форма остаётся.
+- Вход в админку — кнопкой «Войти через Keycloak» или режим «Только Keycloak»: страница входа сразу ведёт
+  в Keycloak — как вход только через SSO в Nextcloud.
+- **Обычный вход в режиме «Только Keycloak»** — по адресу
+  `https://<ваш LimeSurvey>/index.php/admin/authentication/sa/login?direct=1`: обычная форма с кнопкой над ней.
+  Адрес показан и в настройках плагина под выбором режима — сохраните его в закладки до включения режима.
+  Нужен для первого администратора (id 1), локальных пользователей и на случай, если Keycloak недоступен.
+  Это не замок: в форме работают все способы входа LimeSurvey (пароли из базы, LDAP). `direct=1` помнится
+  15 минут, так что неверный пароль или смена языка возвращают на форму, а не в Keycloak. После неудачного
+  входа через Keycloak, отказа или выхода страница входа показывается один раз — без петли.
 - Если перед LimeSurvey стоит прокси или WAF с белым списком адресов, разрешите
   `/index.php/plugins/direct?plugin=KeycloakSurveyAndAdminAccess&function=callback` (и `logout`, `admin`),
   иначе после входа будет 403.
