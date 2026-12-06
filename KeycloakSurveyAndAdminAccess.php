@@ -13,7 +13,8 @@
  *    its deny list is added to the default one;
  *  - questions with the codes kcEmail, kcName, kcFamily, kcGiven, kcMiddle, kcLogin, kcPhone (short free
  *    text) get the person's value from Keycloak: read-only field, the server overwrites what the browser
- *    sends and the saved response. Without such questions nothing about the person is stored.
+ *    sends and the saved response; kcPhone is only filled in and the person may correct it. Without such
+ *    questions nothing about the person is stored.
  *
  * Flow (authorization code + PKCE, confidential client):
  *  beforeSurveyPage → no sign-in in this PHP session → redirect to the provider →
@@ -77,6 +78,8 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         'kcLogin' => 'username',
         'kcPhone' => 'phone',
     );
+    /** Keys filled in as a suggestion: the person may correct the value (phones in directories go stale) */
+    private const EDITABLE_KEYS = array('phone');
 
     /** Seconds between coming back from the provider and the admin login */
     private const ADMIN_TTL = 300;
@@ -358,13 +361,15 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
             if (!in_array($item['question']->type, self::FIELD_QUESTION_TYPES, true)) {
                 $warn[] = sprintf($this->t('The question "%s" is not a short free text question: nothing is filled in from Keycloak.'), $item['code']);
             } else {
-                $filled[] = sprintf('%s (%s)', $item['code'], $this->fieldLabel($item['key']));
+                $filled[] = in_array($item['key'], self::EDITABLE_KEYS, true)
+                    ? sprintf('%s (%s, %s)', $item['code'], $this->fieldLabel($item['key']), $this->t('can be corrected'))
+                    : sprintf('%s (%s)', $item['code'], $this->fieldLabel($item['key']));
             }
         }
         if ($filled && !$on) {
             $warn[] = $this->t('Questions are filled in from Keycloak only when the survey requires the sign-in.');
         } elseif ($filled) {
-            $info[] = sprintf($this->t('Filled in from Keycloak, read-only: %s. The response says who answered. If the account has no such value, the person types it in (a hidden question stays empty).'), implode(', ', $filled));
+            $info[] = sprintf($this->t('Filled in from Keycloak (read-only unless marked): %s. The response says who answered. If the account has no such value, the person types it in (a hidden question stays empty).'), implode(', ', $filled));
         } elseif ($on) {
             $info[] = sprintf($this->t('Nothing about the person is stored in the responses. To store it, add short free text questions with the codes %s (hidden ones work too).'), implode(', ', array_keys(self::KC_FIELDS)));
         }
@@ -551,8 +556,11 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         return $this->keycloakFields[$sid];
     }
 
-    /** @return array<string, string> response field => value from Keycloak; fields the account has no value for are left out */
-    private function trustedValues($sid, ?array $identity = null)
+    /**
+     * @param bool $editable false — the locked fields, true — the ones only filled in (EDITABLE_KEYS)
+     * @return array<string, string> response field => value from Keycloak; fields the account has no value for are left out
+     */
+    private function trustedValues($sid, ?array $identity = null, $editable = false)
     {
         $identity = $identity ?? $this->currentIdentity();
         if ($identity === null) {
@@ -560,6 +568,9 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         }
         $values = array();
         foreach ($this->keycloakFields($sid) as $field => $key) {
+            if (in_array($key, self::EDITABLE_KEYS, true) !== $editable) {
+                continue;
+            }
             $value = trim((string) ($identity[$key] ?? ''));
             if ($value !== '') {
                 $values[$field] = $value;
@@ -581,7 +592,7 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         }
     }
 
-    /** The question shows the value from Keycloak and cannot be changed */
+    /** The question shows the value from Keycloak: locked, or (kcPhone) filled in while the field is empty */
     public function beforeQuestionRender()
     {
         $event = $this->getEvent();
@@ -589,6 +600,7 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         $field = 'Q' . $event->get('qid');
         $values = $this->trustedValues($sid);
         if (!isset($values[$field])) {
+            $this->suggestValue($event, $sid, $field);
             return;
         }
         $_SESSION['responses_' . $sid][$field] = $values[$field];
@@ -605,6 +617,30 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         );
         if ($count) {
             $event->set('answers', $html . '<div class="form-text text-muted">' . $this->t('Taken from your account, cannot be changed.', 'html') . '</div>');
+        }
+    }
+
+    /** An editable field (kcPhone) gets the value from Keycloak once, while the person has not typed anything */
+    private function suggestValue($event, $sid, $field)
+    {
+        $values = $this->trustedValues($sid, null, true);
+        if (!isset($values[$field]) || trim((string) ($_SESSION['responses_' . $sid][$field] ?? '')) !== '') {
+            return;
+        }
+        $_SESSION['responses_' . $sid][$field] = $values[$field];
+        $value = CHtml::encode($values[$field]);
+        $html = preg_replace_callback(
+            '/<input\b[^>]*\bid="answer' . preg_quote($field, '/') . '"[^>]*>/',
+            function ($m) use ($value) {
+                $tag = preg_replace('/\svalue="[^"]*"/', '', $m[0]);
+                return preg_replace('/\s*\/?>$/', ' value="' . $value . '">', $tag);
+            },
+            (string) $event->get('answers'),
+            1,
+            $count
+        );
+        if ($count) {
+            $event->set('answers', $html . '<div class="form-text text-muted">' . $this->t('Taken from your account, correct it if needed.', 'html') . '</div>');
         }
     }
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 — 2026-12-06
+
+- `kcPhone` is filled in from the account but stays editable: the person may correct the phone, and the corrected
+  value is saved. The other `kc*` fields stay read-only.
+- README: URLs to let through a proxy or WAF with an allow list.
+
 ## 1.0.0 — 2026-12-06
 
 First release.

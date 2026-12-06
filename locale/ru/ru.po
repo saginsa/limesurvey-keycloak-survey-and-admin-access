@@ -130,8 +130,8 @@ msgstr "Вопрос «%s» — не «Короткий свободный те�
 msgid "Questions are filled in from Keycloak only when the survey requires the sign-in."
 msgstr "Вопросы заполняются из Keycloak, только когда опрос требует входа."
 
-msgid "Filled in from Keycloak, read-only: %s. The response says who answered. If the account has no such value, the person types it in (a hidden question stays empty)."
-msgstr "Заполняются из Keycloak, изменить нельзя: %s. По ответу видно, кто отвечал. Если в учётной записи значения нет, человек вписывает его сам (скрытый вопрос останется пустым)."
+msgid "Filled in from Keycloak (read-only unless marked): %s. The response says who answered. If the account has no such value, the person types it in (a hidden question stays empty)."
+msgstr "Заполняются из Keycloak (изменить нельзя, если не указано иное): %s. По ответу видно, кто отвечал. Если в учётной записи значения нет, человек вписывает его сам (скрытый вопрос останется пустым)."
 
 msgid "Nothing about the person is stored in the responses. To store it, add short free text questions with the codes %s (hidden ones work too)."
 msgstr "В ответы ничего о человеке не записывается. Чтобы записывать, добавьте вопросы «Короткий свободный текст» с кодами %s (можно скрытые)."
@@ -379,3 +379,9 @@ msgstr "Группы каталога как роли: в realm — User federat
 
 msgid "Signing out of LimeSurvey also ends the session in Keycloak and comes back to the login page; that address must be allowed in \"Valid post logout redirect URIs\" of the client:"
 msgstr "Выход из LimeSurvey завершает и сеанс в Keycloak, а потом возвращает на страницу входа; этот адрес должен быть разрешён в «Valid post logout redirect URIs» клиента:"
+
+msgid "Taken from your account, correct it if needed."
+msgstr "Из вашей учётной записи, при необходимости исправьте."
+
+msgid "can be corrected"
+msgstr "можно исправить"

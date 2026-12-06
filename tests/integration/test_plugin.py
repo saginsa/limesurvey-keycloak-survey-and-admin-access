@@ -352,17 +352,21 @@ def kc_input(body, code):
     return (re.search(r'<input[^>]*id="answer%s"[^>]*>' % KCF[code], body) or [""])[0]
 alice4 = Browser()
 status, url, body = alice4.open_survey(S_KC, "alice", "alice-pw")
-expect = {"kcName": "Alice Tester", "kcLogin": "alice", "kcMiddle": "Ivanovna", "kcPhone": "+7 900 000 00 01",
-          "kcemail": "alice@example.org"}
+expect = {"kcName": "Alice Tester", "kcLogin": "alice", "kcMiddle": "Ivanovna", "kcemail": "alice@example.org"}
 for code, value in expect.items():
     tag = kc_input(body, code)
     check('value="%s"' % value in tag and "readonly" in tag, "%s shows %s, read-only" % (code, value), tag)
+tag = kc_input(body, "kcPhone")
+check('value="+7 900 000 00 01"' in tag and "readonly" not in tag, "kcPhone filled in, can be corrected", tag)
+check("correct it if needed" in body, "kcPhone: hint that it can be corrected")
 check(no_php_errors(body), "no PHP errors on the page")
 forged = {KCF[c]: "forged" for c in expect}
-status, url, body, _ = submit(alice4, url, body, F_KC, "comment", dict(forged, **{KCF["kcFamily"]: "free text"}))
+status, url, body, _ = submit(alice4, url, body, F_KC, "comment", dict(forged, **{KCF["kcFamily"]: "free text",
+                                                                              KCF["kcPhone"]: "+7 911 111 11 11"}))
 row = sql("SELECT %s FROM lime_responses_%d WHERE submitdate IS NOT NULL" % (
-    ", ".join("`%s`" % KCF[c] for c in list(expect) + ["kcFamily"]), S_KC))
-check(row == [list(expect.values()) + ["free text"]], "response has the values from Keycloak; long text kcFamily untouched", row)
+    ", ".join("`%s`" % KCF[c] for c in list(expect) + ["kcFamily", "kcPhone"]), S_KC))
+check(row == [list(expect.values()) + ["free text", "+7 911 111 11 11"]],
+      "response has the values from Keycloak; corrected phone kept; long text kcFamily untouched", row)
 check(sql("SELECT `%s` FROM lime_responses_%d WHERE submitdate IS NOT NULL" % (KCF["kcGiven"], S_KC)) == [["Alice"]],
       "hidden kcGiven (Always hide): stored in the response")
 bob4 = Browser()
@@ -375,7 +379,7 @@ row = sql("SELECT `%s`, `%s`, `%s` FROM lime_responses_%d WHERE submitdate IS NO
     KCF["kcLogin"], KCF["kcMiddle"], KCF["kcPhone"], S_KC))
 check(row == [["bob", "Petrovich", "123"]], "bob's typed values kept", row)
 status, _, body, _ = admin.get("/surveyAdministration/rendersidemenulink/subaction/plugins/surveyid/%d" % S_KC)
-check("Filled in from Keycloak" in body and "kcPhone (phone)" in body and "kcemail (e-mail)" in body,
+check("Filled in from Keycloak" in body and "kcPhone (phone, can be corrected)" in body and "kcemail (e-mail)" in body,
       "survey settings: list of the filled questions")
 check("kcFamily" in body and "not a short free text question" in body, "survey settings: warning about kcFamily (long text)")
 check("The response says who answered" in body, "survey settings: the response says who answered")
