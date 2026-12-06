@@ -3,7 +3,7 @@
 
 The containers come from docker-compose.yml: LimeSurvey is installed, the plugin is not, Keycloak has
 the realm "test" (realm-test.json): alice has the role survey-takers and is in the directory folder
-Personnel (claim ldap_dn), bob has no role and is a contractor (folder Company guests).
+Personnel (claim ldap_dn), bob has no role and is a contractor (folder Company guests), eve has no role and an apostrophe in her name (Keycloak does not allow < > in names).
 Steps go in order and share state; the first failure stops the run.
 """
 import html as htmllib
@@ -280,6 +280,9 @@ check(scalar("SELECT value FROM lime_plugin_settings WHERE plugin_id = %d AND mo
              % plugin_id()) == stored, "saving with an empty secret keeps the secret")
 check(scalar("SELECT value FROM lime_plugin_settings WHERE plugin_id = %d AND model IS NULL AND `key` = 'issuer'"
              % plugin_id()).endswith('test"'), "trailing slash of the issuer removed")
+status, _, body, _ = admin.get(configure)
+check('id="ksa-checks"' in body and "What to fix" in body and no_php_errors(body), "plugin page starts with What to fix")
+check("the protected surveys open to everybody" in body, "What to fix: note that a switched off plugin opens the surveys")
 
 step("Surveys")
 sql("DELETE FROM lime_settings_global WHERE stg_name = 'RPCInterface';\n"
@@ -293,6 +296,7 @@ S_NOT, F_NOT = make_survey("notalice", True)
 S_BAD, F_BAD = make_survey("badrule", True)
 KC = (("kcName", "S"), ("kcLogin", "S"), ("kcMiddle", "S"), ("kcPhone", "S"), ("kcemail", "S"), ("kcFamily", "T"), ("kcGiven", "S"))
 S_KC, F_KC, KCF = make_survey("fields", True, "T", "Q1", KC)
+S_COPY, F_COPY = make_survey("copy", False, "S", "kcEmail")  # like a copy of a protected survey: sign-in not set
 sql("INSERT INTO lime_question_attributes (qid, attribute, value, language) VALUES (%s, 'hidden', '1', '');" % KCF["kcGiven"][1:])
 for sid in (S_GATE, S_ROLE, S_DN, S_NOT, S_BAD, S_KC):
     set_survey_setting(sid, "mode", 1)
@@ -316,6 +320,39 @@ check("How to write the conditions" in body and "Allowed (this survey): ldap_dn 
 check("Nothing about the person is stored" in body, "no kc* questions: nothing stored")
 status, _, body, _ = admin.get("/surveyAdministration/rendersidemenulink/subaction/plugins/surveyid/%d" % S_BAD)
 check("Condition not understood, so nobody gets in: roles contain survey-takers" in body, "a broken condition is shown")
+
+step("What to fix: surveys")
+status, _, body, _ = admin.get(configure)
+check(no_php_errors(body), "plugin page without PHP errors")
+check('data-ksa-survey="%d"' % S_COPY in body and "Is it a copy of a protected survey?" in body,
+      "the copy with kc* questions and without the sign-in is listed as an error")
+check('data-ksa-survey="%d"' % S_BAD in body, "the survey with a broken condition is listed")
+check('data-ksa-survey="%d"' % S_OPEN not in body, "an open survey without kc* questions is not listed")
+check("Only &quot;Deny&quot; lines" in body and "Condition on &quot;preferred_username&quot;" in body,
+      "notalice: only Deny lines, condition on a claim people may change")
+status, _, body, _ = admin.get("/surveyAdministration/rendersidemenulink/subaction/plugins/surveyid/%d" % S_KC)
+check("&quot;Anonymized responses&quot; is on" in body and 'data-ksa-level="warning"' in body,
+      "survey settings: anonymized responses with kc* questions")
+check("kcName, kcLogin, kcMiddle, kcemail" in body and "types any value" in body,
+      "survey settings: note on locked kc* fields without a value in the account")
+status, _, body, _ = admin.get("/surveyAdministration/rendersidemenulink/subaction/plugins/surveyid/%d" % S_COPY)
+check("Is it a copy of a protected survey?" in body and 'data-ksa-level="error"' in body, "survey settings of the copy: the same error")
+
+step("Only https addresses of the provider")
+web_sh("sed -i \"s/'allowHttp' => true/'allowHttp' => false/\" application/config/config.php")
+time.sleep(3)  # opcache looks at changed files every 2 seconds
+try:
+    status, _, body, _ = admin.get(configure)
+    check("does not start with https://" in body and "The provider answers." not in body, "plugin page: plain http issuer refused",
+          re.findall(r"text-(?:danger|success)\">[^<]*", body)[:3])
+    status, url, body, _ = Browser().get("/%d?lang=en" % S_GATE)
+    check(not url.startswith("http://keycloak") and "not available" in body and no_php_errors(body),
+          "survey: no sign-in over plain http, an error instead", url)
+finally:
+    web_sh("sed -i \"s/'allowHttp' => false/'allowHttp' => true/\" application/config/config.php")
+    time.sleep(3)
+status, _, body, _ = admin.get(configure)
+check("The provider answers." in body, "with allowHttp (test setup) the provider answers again")
 
 step("Mode off: the survey opens without sign-in")
 b = Browser()
@@ -342,6 +379,15 @@ check(scalar("SHOW TABLES LIKE 'lime_tokens_%d'" % S_GATE) is None, "no particip
 check(sql("SELECT `%s` FROM lime_responses_%d" % (F_GATE, S_GATE)) == [["hello"]], "the answer text is stored")
 status, url, body, _ = alice.get("/%d?lang=en&newtest=Y" % S_GATE)
 check(status == 200 and "Your comment, gate?" in body, "same session: no new sign-in, can answer again", url)
+
+step("Outside check for monitoring: tools/check-protected.sh")
+script = os.path.join(HERE, "..", "..", "tools", "check-protected.sh")
+r = subprocess.run([script, BASE + "/%d" % S_GATE, ISSUER], capture_output=True, text=True)
+check(r.returncode == 0 and r.stdout.startswith("ok"), "protected survey: exit 0", r.stdout + r.stderr)
+r = subprocess.run([script, BASE + "/%d" % S_OPEN], capture_output=True, text=True)
+check(r.returncode == 1 and r.stdout.startswith("FAIL"), "open survey: exit 1", r.stdout + r.stderr)
+r = subprocess.run([script, BASE + "/%d" % S_GATE, "https://other.example.org/realms/x"], capture_output=True, text=True)
+check(r.returncode == 1, "another provider expected: exit 1", r.stdout + r.stderr)
 
 step("Callback with an unknown state")
 status, _, body, _ = Browser().get("/plugins/direct?plugin=KeycloakSurveyAndAdminAccess&function=callback&state=x&code=y")
@@ -510,6 +556,16 @@ check("keycloak-admin-login" in body and "Sign in with Keycloak" in body and 'na
       "on: button above the login form, the form stays")
 _, url, body = admin_kc("alice", "alice-pw")
 check("no access to the admin panel" in body and "authentication/sa/logout" not in body, "empty Allow: nobody gets in")
+sql("INSERT INTO lime_users (users_name, password, full_name, parent_id, lang, email, created, modified, user_status) "
+    "VALUES ('carol', 'x', 'Carol Super', 1, 'auto', 'carol@example.org', NOW(), NOW(), 1);\n"
+    "INSERT INTO lime_permissions (entity, entity_id, uid, permission, create_p, read_p, update_p, delete_p, import_p, export_p) "
+    "SELECT 'global', 0, uid, 'superadmin', 0, 1, 0, 0, 0, 0 FROM lime_users WHERE users_name = 'carol';")
+status, _, body, _ = admin.get(configure)
+check("Admin panel: &quot;Allow&quot; is empty" in body, "What to fix: empty Allow for the admin panel")
+check("users with all rights (superadmin)" in body and "carol" in body, "What to fix: superadmins who can sign in with Keycloak",
+      re.findall(r"all rights.{0,200}", body))
+sql("DELETE FROM lime_permissions WHERE uid = (SELECT uid FROM lime_users WHERE users_name = 'carol');\n"
+    "DELETE FROM lime_users WHERE users_name = 'carol';")
 
 set_admin(adminAllow="realm_access.roles = survey-takers")
 alice_admin, url, body = admin_kc("alice", "alice-pw")
@@ -522,6 +578,9 @@ _, url, body = admin_kc("alice", "alice-pw")
 check("authentication/sa/logout" in body and len(ls_user("alice")) == 1, "second sign-in: the same user")
 _, url, body = admin_kc("bob", "bob-pw")
 check("no access to the admin panel" in body and not ls_user("bob"), "bob (no role) refused, no user created")
+_, url, body = admin_kc("eve", "eve-pw")
+check("no access to the admin panel" in body and "Eve O&#039;Neil, you have" in body and "Eve O'Neil, you have" not in body,
+      "refusal shows the name from the token as text, not HTML", re.findall(r".{60}no access to the admin panel", body))
 
 status, url, _, headers = alice_admin.get("/admin/authentication/sa/logout", follow=False)
 loc = headers.get("Location", "")

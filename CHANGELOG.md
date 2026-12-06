@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.0 — 2026-12-06
+
+- **What to fix**: the plugin settings page starts with the problems of the plugin and admin settings and of
+  every protected survey (and of every survey with `kc*` questions but without the sign-in — a copy of a protected
+  survey is not protected), the worst first, with links; the survey settings show the same for the survey.
+  New checks: only *Deny* lines, conditions on claims people may change themselves, *Anonymized responses* with
+  `kc*` questions, public statistics, *save and resume later*, users with all rights who can sign in to the admin
+  panel with Keycloak.
+- Every address of the provider must be `https://` (the ID token is trusted because it comes over TLS);
+  `'allowHttp' => true` in config.php for a test setup.
+- The message about a refused admin sign-in shows the name from the token as text, not HTML.
+- The address to come back to after the sign-in may not contain a backslash (`/\host` is another host for browsers).
+- `tools/check-protected.sh`: outside check for monitoring that a protected survey still asks to sign in.
+- README: *What to fix*, *Monitoring*, *Security*.
+
 ## 1.2.0 — 2026-12-06
 
 - Admin panel: the setting *Sign-in with Keycloak* has a third mode, *Keycloak only* — the login page goes

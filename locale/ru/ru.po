@@ -154,8 +154,8 @@ msgstr "те, у кого есть эта роль клиента «limesurvey»
 msgid "members of the group Staff and its subgroups"
 msgstr "участники группы Staff и её подгрупп"
 
-msgid "e-mail in this domain"
-msgstr "почта в этом домене"
+msgid "e-mail in this domain — only if people cannot change their e-mail in Keycloak"
+msgstr "почта в этом домене — только если в Keycloak человек не может сам поменять почту"
 
 msgid "nobody from the folder Bots"
 msgstr "никого из папки Bots"
@@ -397,3 +397,72 @@ msgstr "Из вашей учётной записи, при необходимо
 
 msgid "can be corrected"
 msgstr "можно исправить"
+
+msgid "What to fix"
+msgstr "Что исправить"
+
+msgid "The issuer address does not start with https://: the plugin does not use it. The tokens are trusted because they come over TLS."
+msgstr "Адрес издателя не начинается с https:// — плагин им не пользуется: токенам можно верить, только когда они приходят по TLS."
+
+msgid "The survey has kc* questions, but the sign-in is off: anybody can open it and type any value into them. Is it a copy of a protected survey? The plugin settings of a survey are not copied with it."
+msgstr "В опросе есть вопросы kc*, но вход выключен: опрос открыт всем, и в эти вопросы можно вписать что угодно. Это копия закрытого опроса? Настройки плагина при копировании опроса не переносятся."
+
+msgid "Only \"Deny\" lines: when the token lacks their claim (for example, the mapper was removed in Keycloak), they stop working and everybody gets in. Say who may take the survey in \"Allow\"."
+msgstr "Только «Кого не пускать»: если в токене нет нужного поля (например, в Keycloak удалили маппер), условие перестаёт срабатывать и пускаются все. Укажите, кого пускать, в «Кого пускать»."
+
+msgid "Condition on \"%s\": people may be able to change this claim themselves in their account. Make sure Keycloak does not let them (read-only directory, user profile, \"Edit username\" off), or use a claim they cannot change: ldap_dn, roles, groups."
+msgstr "Условие по «%s»: это поле человек может суметь поменять сам в своей учётной записи. Убедитесь, что Keycloak этого не позволяет (каталог только на чтение, профиль пользователя, «Edit username» выключено), или возьмите поле, которое не поменять: ldap_dn, роли, группы."
+
+msgid "\"Anonymized responses\" is on, but the kc* questions store who answered."
+msgstr "Включены «Анонимные ответы», но вопросы kc* сохраняют, кто ответил."
+
+msgid "Public statistics is on: the results can be seen by anybody, without signing in."
+msgstr "Включена публичная статистика: результаты видны всем, без входа."
+
+msgid "%s: when the account has no such value, the person types any value, and the response does not show that it is not from Keycloak."
+msgstr "%s: если в учётной записи значения нет, человек вписывает любое, и по ответу не видно, что оно не из Keycloak."
+
+msgid "\"Participant may save and resume later\" is on: a saved response is opened by its name and password, not by the account — another signed-in person who knows them sees the answers."
+msgstr "Включено «Участник может сохранить и продолжить позже»: сохранённый ответ открывается по имени и паролю, а не по учётной записи — другой вошедший, кто их знает, увидит ответы."
+
+msgid "Condition not understood in the plugin settings, so nobody gets in to the protected surveys that use it: %s"
+msgstr "Условие в настройках плагина не распознано, поэтому в закрытые опросы, которые его используют, не пускается никто: %s"
+
+msgid "Admin panel: condition not understood, so nobody gets in with Keycloak: %s"
+msgstr "Админка: условие не распознано, поэтому через Keycloak не пускается никто: %s"
+
+msgid "Admin panel: \"Allow\" is empty, so nobody gets in with Keycloak."
+msgstr "Админка: «Кого пускать» пусто, поэтому через Keycloak не пускается никто."
+
+msgid "Admin panel: condition on \"%s\": people may be able to change this claim themselves in their account and so let themselves in. Use a claim they cannot change: roles, groups, ldap_dn."
+msgstr "Админка: условие по «%s»: это поле человек может суметь поменять сам и так пустить себя. Возьмите поле, которое не поменять: роли, группы, ldap_dn."
+
+msgid "Admin panel: users with all rights (superadmin) also sign in with Keycloak when \"Allow\" lets them in: %s. Only the first administrator is always kept for the form."
+msgstr "Админка: пользователи со всеми правами (суперадминистраторы) тоже входят через Keycloak, если их пускает «Кого пускать»: %s. Только первый администратор всегда входит лишь формой."
+
+msgid "When the plugin is switched off or does not load (for example after an update of LimeSurvey), the protected surveys open to everybody, and nothing says so. Check from outside that a protected survey sends the browser to Keycloak (README → Monitoring)."
+msgstr "Если плагин выключен или не загрузился (например, после обновления LimeSurvey), закрытые опросы молча открываются всем. Проверяйте снаружи, что закрытый опрос отправляет в Keycloak (README → Monitoring)."
+
+msgid "Fix:"
+msgstr "Исправить:"
+
+msgid "Check:"
+msgstr "Проверить:"
+
+msgid "Note:"
+msgstr "На заметку:"
+
+msgid "Errors: %d, to check: %d, notes: %d. Protected surveys and surveys with kc* questions are checked."
+msgstr "Ошибок: %d, проверить: %d, на заметку: %d. Проверяются закрытые опросы и опросы с вопросами kc*."
+
+msgid "Plugin and admin panel"
+msgstr "Плагин и админка"
+
+msgid "sign-in off"
+msgstr "вход выключен"
+
+msgid "No problems in the surveys."
+msgstr "В опросах проблем нет."
+
+msgid "\"Participant may save and resume later\" is on in the protected surveys %s: a saved response is opened by its name and password, not by the account — another signed-in person who knows them sees the answers."
+msgstr "«Участник может сохранить и продолжить позже» включено в закрытых опросах %s: сохранённый ответ открывается по имени и паролю, а не по учётной записи — другой вошедший, кто их знает, увидит ответы."

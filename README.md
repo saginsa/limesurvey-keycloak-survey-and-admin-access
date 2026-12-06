@@ -46,7 +46,7 @@ cannot read lets **nobody** in, and the settings page shows it.
 | `resource_access.limesurvey.roles = pilots` | people with this client role |
 | `ldap_dn = *,OU=Staff,DC=example,DC=org` | accounts from this directory folder |
 | `groups = /Staff/*` | members of the group Staff and its subgroups |
-| `email = *@example.org` | e-mail in this domain |
+| `email = *@example.org` | e-mail in this domain — only if people cannot change their e-mail in Keycloak |
 | `preferred_username = ivanov` | this login |
 
 The lists in the **plugin settings** apply to every protected survey. In a survey, its own *Allow* replaces the
@@ -192,17 +192,80 @@ The settings can be fixed in `application/config/config.php`; they then win over
 
 Keys: `issuer`, `clientId`, `clientSecret`, `scopes`, `maxAuthAge`, `allow`, `deny`, `adminLogin`,
 `adminAllow`, `adminDeny`, `adminCreateUsers`, `adminCreateSurveys` (conditions separated by `\n`, switches 0/1).
-A secret entered on the page is stored encrypted and never shown.
+A secret entered on the page is stored encrypted and never shown (see *Security* for what that protects from).
+
+`'allowHttp' => true` (only here, not on the page) lets the plugin talk to a provider over plain `http://` — for a
+test setup with a local Keycloak only. Without it every address of the provider must be `https://`.
+
+## What to fix
+
+The plugin settings page starts with **What to fix**: the problems of the plugin and admin settings and of every
+protected survey, the worst first, each survey linked to its settings. The same list for one survey is under its
+*Plugins* settings.
+
+- **Fix** — it does not work as meant: a condition that cannot be read (nobody gets in), the provider not
+  configured or not on `https://`, a survey with `kc*` questions but without the sign-in (a copy of a protected
+  survey: the plugin settings of a survey are not copied with it, so the copy is open to everybody).
+- **Check** — it can be abused: only *Deny* lines (they stop working when the token lacks their claim), conditions
+  on claims people may change themselves (`email`, `name`, `preferred_username`…), *Anonymized responses* together
+  with `kc*` questions, public statistics of a protected survey, users with all rights who can sign in to the admin
+  panel with Keycloak.
+- **Note** — good to know: a participant table, `kc*` fields that the person types when the account has no value,
+  *save and resume later*, and the plugin itself (below).
+
+## Monitoring
+
+**When the plugin is switched off or does not load** (for example after an update of LimeSurvey), the protected
+surveys open to everybody and nothing says so. Check it from outside, every few minutes, against one protected
+survey:
+
+```sh
+tools/check-protected.sh https://surveys.example.org/index.php/123456 https://keycloak.example.org/realms/example
+```
+
+Exit code 0 — the survey sends a stranger to the sign-in of this provider; 1 — it does not. It needs only bash
+and curl and sends no cookies. Without the script: `curl -s -o /dev/null -w '%{http_code} %{redirect_url}'
+<survey URL>` must give `302 https://<keycloak>/…/auth?response_type=code…`.
+
+## Security
+
+- **Tokens.** Authorization code flow with PKCE (S256), `state` and `nonce`, confidential client. The ID token
+  is not checked by its signature but comes straight from the token endpoint over TLS (OpenID Connect Core
+  3.1.3.7), so the plugin refuses provider addresses that are not `https://`. The issuer, audience, expiry and
+  nonce are checked. After the sign-in the session gets a new id.
+- **Client secret.** Entered on the page, it is stored encrypted with the LimeSurvey key
+  (`application/config/security.php`, on the same server); LimeSurvey uses one fixed nonce for everything it
+  encrypts. So the encryption keeps the secret out of a casual look at the database or a dump without the files —
+  not from anybody who can read the server files. In `config.php` it is plain text in a file (outside the database
+  and its backups). Either way treat it like the database password, and make a leaked secret useless on the
+  Keycloak side: *Standard flow* only (no direct access grants, no service account), exact *Valid redirect URIs*,
+  PKCE required. If it leaks: Credentials → *Regenerate*.
+- **The PHP session** holds the claims of the signed-in person (they are needed for the conditions and the
+  `kc*` questions) and, after an admin sign-in, the ID token for signing out. It lives where LimeSurvey keeps
+  sessions (database or files) and goes with them.
+- **Conditions** should use claims people cannot change themselves: roles, groups, the directory folder
+  (`ldap_dn`). A condition on `email` or `name` is safe only when Keycloak does not let people edit them (a
+  read-only directory, the user profile). *Allow* lines are safer than *Deny*: a *Deny* line on a claim the
+  token lacks matches nothing.
+- **Admin panel.** The LimeSurvey user is found by login (case ignored), then by verified e-mail; the first
+  administrator (id 1) is never signed in this way, users that LimeSurvey has disabled are not let in. Users
+  with all rights other than id 1 do sign in with Keycloak when *Allow for the admin panel* lets them —
+  *What to fix* lists them.
+- **Responses.** The `kc*` questions are overwritten with the account values on every page and in the saved
+  response, whatever the browser sends. Survey copies, public statistics and *save and resume later* are
+  LimeSurvey features the plugin does not change — *What to fix* points at them.
 
 ## Good to know
 
-- **Deactivating the plugin opens the protected surveys to everybody.** Close those surveys first.
+- **Deactivating the plugin opens the protected surveys to everybody.** Close those surveys first, and watch it
+  from outside (*Monitoring*).
+- **Copying a protected survey gives an unprotected copy**: the plugin settings of a survey are not copied.
 - The sign-in lasts until the browser is closed or the person signs out of Keycloak, and at most
   *Sign in again after* hours (12 by default). If it ends in the middle of a survey, the person signs in again and
   continues where they were.
 - Survey previews from the editor are not gated for people who may edit the survey.
 - How it works: authorization code flow with PKCE, confidential client; the ID token comes straight from the
-  token endpoint over TLS and is checked (issuer, audience, expiry, nonce).
+  token endpoint over TLS and is checked (issuer, audience, expiry, nonce). More in *Security*.
 - Needs PHP with curl; LimeSurvey must reach the provider.
 - **A proxy or WAF that lets only listed URLs through** must also let through the return from Keycloak:
   `/index.php/plugins/direct?plugin=KeycloakSurveyAndAdminAccess&function=callback` (and `function=logout` for
@@ -217,6 +280,7 @@ English and Russian, following the language of the admin or of the survey. To ad
 ## Development
 
 - `tools/build-zip.sh` — builds the release zip (runs `tests/static.sh` first).
+- `tools/check-protected.sh` — the outside check for monitoring (*Monitoring*).
 - `tests/static.sh` — PHP syntax, config.xml, translations, no secrets.
 - `tests/integration/run.sh` — LimeSurvey 7.5.1, MySQL and Keycloak 26 in Docker: installs the zip and goes
   through all of the above. `KEEP=1` leaves the containers running.
@@ -248,6 +312,18 @@ GPL-3.0-or-later, see [LICENSE.txt](LICENSE.txt).
   Это не замок: в форме работают все способы входа LimeSurvey (пароли из базы, LDAP). `direct=1` помнится
   15 минут, так что неверный пароль или смена языка возвращают на форму, а не в Keycloak. После неудачного
   входа через Keycloak, отказа или выхода страница входа показывается один раз — без петли.
+- **«Что исправить»** — первый блок на странице настроек плагина: проблемы настроек плагина, админки и всех
+  защищённых опросов (и опросов с вопросами `kc*` без входа — это копии защищённых: настройки плагина при
+  копировании опроса не переносятся). Уровни: «Исправить», «Проверить», «На заметку».
+- **Мониторинг.** Если плагин выключен или не загрузился (например, после обновления LimeSurvey), защищённые
+  опросы молча открываются всем. Проверяйте снаружи: `tools/check-protected.sh <адрес опроса> [issuer]` —
+  код 0, если опрос отправляет в Keycloak.
+- **Безопасность.** Все адреса провайдера — только `https://` (ID token принимается без проверки подписи, потому
+  что приходит по TLS прямо от провайдера); `http://` — только с `'allowHttp' => true` в config.php для
+  тестового стенда. Секрет клиента в базе зашифрован ключом LimeSurvey из `application/config/security.php`
+  на том же сервере — это защита от взгляда в базу или дамп, а не от доступа к серверу; обезопасьте клиента
+  в Keycloak (только Standard flow, точные Redirect URI, PKCE). Условия стройте на том, что человек не может
+  поменять сам: роли, группы, `ldap_dn`.
 - Если перед LimeSurvey стоит прокси или WAF с белым списком адресов, разрешите
   `/index.php/plugins/direct?plugin=KeycloakSurveyAndAdminAccess&function=callback` (и `logout`, `admin`),
   иначе после входа будет 403.

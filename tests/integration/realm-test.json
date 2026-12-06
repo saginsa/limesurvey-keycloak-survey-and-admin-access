@@ -62,6 +62,29 @@
           "CN=Bob Other,OU=ooo_contractor,OU=Company guests,OU=Users,OU=Test,DC=example,DC=org"
         ]
       }
+    },
+    {
+      "username": "eve",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Eve",
+      "lastName": "O'Neil",
+      "email": "eve@example.org",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "eve-pw",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-test"
+      ],
+      "attributes": {
+        "dn": [
+          "CN=Eve O'Neil,OU=Personnel,OU=Users,OU=Test,DC=example,DC=org"
+        ]
+      }
     }
   ],
   "clients": [
