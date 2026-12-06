@@ -167,6 +167,10 @@ A secret entered on the page is stored encrypted and never shown.
 - How it works: authorization code flow with PKCE, confidential client; the ID token comes straight from the
   token endpoint over TLS and is checked (issuer, audience, expiry, nonce).
 - Needs PHP with curl; LimeSurvey must reach the provider.
+- **A proxy or WAF that lets only listed URLs through** must also let through the return from Keycloak:
+  `/index.php/plugins/direct?plugin=KeycloakSurveyAndAdminAccess&function=callback` (and `function=logout` for
+  "sign in with another account"; `function=admin` for the admin button). Otherwise people get 403 right after
+  signing in.
 
 ## Languages
 
@@ -194,6 +198,9 @@ GPL-3.0-or-later, see [LICENSE.txt](LICENSE.txt).
   Active Directory / LDAP, домен почты, логин.
 - Вопросы с кодами `kcEmail`, `kcName`, `kcLogin` и др. заполняются из учётной записи, изменить их нельзя.
 - Вход в админку — кнопкой «Войти через Keycloak»; обычная форма остаётся.
+- Если перед LimeSurvey стоит прокси или WAF с белым списком адресов, разрешите
+  `/index.php/plugins/direct?plugin=KeycloakSurveyAndAdminAccess&function=callback` (и `logout`, `admin`),
+  иначе после входа будет 403.
 
 Интерфейс плагина — на русском и английском. Установка: Конфигурация → Плагины → «Загрузить и установить»
 zip-архив из раздела [Releases](https://github.com/saginsa/limesurvey-keycloak-survey-and-admin-access/releases).
