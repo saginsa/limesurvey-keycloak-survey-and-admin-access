@@ -1,0 +1,99 @@
+# Checks every push and pull request; a tag vX.Y.Z also publishes the release with the zip.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  LS_TAG: 7.5.1+261007
+
+jobs:
+  static:
+    name: Static checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools (gettext, zip, phpcs, codespell)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends gettext zip
+          composer global require --no-interaction --quiet squizlabs/php_codesniffer:^3
+          echo "$(composer global config bin-dir --absolute 2>/dev/null)" >> "$GITHUB_PATH"
+          pipx install codespell
+      - name: tests/static.sh
+        env:
+          # Optional repository secret: words that must never get into the public code
+          FORBIDDEN_WORDS: ${{ secrets.FORBIDDEN_WORDS }}
+        run: tests/static.sh
+      - name: Release zip
+        run: tools/build-zip.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-zip
+          path: dist/
+          retention-days: 14
+
+  integration:
+    name: Integration (LimeSurvey 7.5.1 + Keycloak 26)
+    needs: static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools (gettext, zip)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends gettext zip
+      - name: LimeSurvey source (cached)
+        uses: actions/cache@v4
+        with:
+          path: tests/integration/limesurvey.tar.gz
+          key: limesurvey-${{ env.LS_TAG }}
+      - name: tests/integration/run.sh
+        run: tests/integration/run.sh
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: integration
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools (gettext, zip)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends gettext zip
+      - name: Tag matches config.xml
+        run: |
+          version=$(sed -n 's:.*<version>\([0-9][0-9.]*\)</version>.*:\1:p' config.xml | head -1)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME, config.xml $version"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Build zip
+        run: tools/build-zip.sh
+      - name: Notes from CHANGELOG.md
+        run: |
+          awk -v v="$VERSION" '$0 ~ "^## "v" " {f=1; next} /^## / {f=0} f' CHANGELOG.md > notes.md
+          printf '\nInstall: Configuration → Plugins → Upload & install the zip below.\n' >> notes.md
+          cat notes.md
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/*.zip dist/*.sha256 --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.sha256 --title "$VERSION" --notes-file notes.md --verify-tag
+          fi

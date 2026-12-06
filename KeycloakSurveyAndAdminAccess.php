@@ -464,8 +464,11 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         $steps = array(
             $this->t('Clients → Create client: type OpenID Connect, a Client ID (for example limesurvey).'),
             $this->t('Capability config: Client authentication on; of the flows only Standard flow.'),
-            sprintf($this->t('Login settings: Valid redirect URIs — %s (a * at the end covers the parameters; add every host name the surveys are opened with); Valid post logout redirect URIs — %s.'),
-                preg_replace('/\?.*$/', '*', $this->redirectUri()), rtrim(App()->createAbsoluteUrl('/'), '/') . '/*'),
+            sprintf(
+                $this->t('Login settings: Valid redirect URIs — %s (a * at the end covers the parameters; add every host name the surveys are opened with); Valid post logout redirect URIs — %s.'),
+                preg_replace('/\?.*$/', '*', $this->redirectUri()),
+                rtrim(App()->createAbsoluteUrl('/'), '/') . '/*'
+            ),
             $this->t('Advanced → Proof Key for Code Exchange Code Challenge Method: S256.'),
             $this->t('Credentials → Client secret: copy it into this page.'),
             $this->t('Client scopes: default basic, profile, email (and roles for conditions on roles); phone as optional for kcPhone.'),
