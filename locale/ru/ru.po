@@ -1,0 +1,381 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: KeycloakSurveyAndAdminAccess\n"
+"PO-Revision-Date: 2026-12-06 12:00+0500\n"
+"Last-Translator: saginsa\n"
+"Language-Team: Russian\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "Identity provider"
+msgstr "Провайдер учётных записей"
+
+msgid "Issuer URL"
+msgstr "Адрес издателя (Issuer)"
+
+msgid "For Keycloak: https://<host>/realms/<realm>. The plugin reads <issuer>/.well-known/openid-configuration."
+msgstr "Для Keycloak: https://<хост>/realms/<realm>. Плагин читает <issuer>/.well-known/openid-configuration."
+
+msgid "Client ID"
+msgstr "Идентификатор клиента (Client ID)"
+
+msgid "Confidential client with the standard flow (authorization code). PKCE S256 is always used."
+msgstr "Конфиденциальный клиент со стандартным потоком (authorization code). PKCE S256 используется всегда."
+
+msgid "Client secret"
+msgstr "Секрет клиента"
+
+msgid "Scopes"
+msgstr "Области доступа (scopes)"
+
+msgid "Separated by spaces; openid is always added. What each scope brings — below."
+msgstr "Через пробел; openid добавляется всегда. Что даёт каждый scope — ниже."
+
+msgid "Sign in again after, hours"
+msgstr "Входить заново через, часов"
+
+msgid "The sign-in ends when the browser is closed or the person signs out of the provider (checked when a survey is started), and not later than this."
+msgstr "Вход заканчивается, когда браузер закрыт или человек вышел из Keycloak (проверяется при начале опроса), и не позже этого срока."
+
+msgid "Who may take protected surveys"
+msgstr "Кого пускать в защищённые опросы"
+
+msgid "Defaults for every survey that requires the sign-in. A survey can set its own \"Allow\" list (it replaces this one) and add to \"Deny\"."
+msgstr "Умолчания для всех опросов со входом. В опросе можно задать свой список «Кого пускать» (он заменяет этот) и добавить к «Кого не пускать»."
+
+msgid "Allow"
+msgstr "Кого пускать"
+
+msgid "One condition per line; one matching line is enough. Empty — everybody who can sign in."
+msgstr "Одно условие в строке; достаточно совпасть с одной строкой. Пусто — всех, кто может войти."
+
+msgid "Deny"
+msgstr "Кого не пускать"
+
+msgid "One condition per line; one matching line refuses, even when the person is allowed."
+msgstr "Одно условие в строке; совпадение с любой строкой — отказ, даже если человек подходит под «Кого пускать»."
+
+msgid "Status"
+msgstr "Состояние"
+
+msgid "Set in config.php."
+msgstr "Задано в config.php."
+
+msgid "Not set."
+msgstr "Не задан."
+
+msgid "Set. Leave empty to keep it."
+msgstr "Задан. Оставьте поле пустым, чтобы не менять."
+
+msgid "Redirect URI to allow in the client:"
+msgstr "Адрес возврата (Redirect URI), который нужно разрешить в клиенте:"
+
+msgid "LimeSurvey builds it from the address of the survey, so allow every host name the surveys are opened with (in Keycloak a * at the end is allowed)."
+msgstr "LimeSurvey строит его по адресу опроса, поэтому разрешите все имена хостов, по которым открывают опросы (в Keycloak можно * в конце)."
+
+msgid "The provider is not configured: protected surveys show an error."
+msgstr "Провайдер не настроен: закрытые опросы показывают ошибку."
+
+msgid "The provider answers."
+msgstr "Провайдер отвечает."
+
+msgid "The provider does not answer:"
+msgstr "Провайдер не отвечает:"
+
+msgid "Who can take this survey"
+msgstr "Кто может проходить опрос"
+
+msgid "Everybody (the plugin does nothing)"
+msgstr "Все (плагин не вмешивается)"
+
+msgid "Only people signed in with Keycloak"
+msgstr "Только вошедшие через Keycloak"
+
+msgid "One condition per line; one matching line is enough. Empty — as in the plugin settings (see below)."
+msgstr "Одно условие в строке; достаточно совпасть с одной строкой. Пусто — как в настройках плагина (см. ниже)."
+
+msgid "One condition per line; one matching line refuses. Added to the \"Deny\" of the plugin settings."
+msgstr "Одно условие в строке; совпадение с любой строкой — отказ. Добавляется к «Кого не пускать» из настроек плагина."
+
+msgid "Only people who sign in with Keycloak can open the survey."
+msgstr "Открыть опрос можно только после входа через Keycloak."
+
+msgid "The survey is open as usual."
+msgstr "Опрос открыт как обычно."
+
+msgid "Condition not understood, so nobody gets in: %s"
+msgstr "Условие не распознано, поэтому не пускается никто: %s"
+
+msgid "Allowed: everybody who can sign in."
+msgstr "Пускаются все, кто может войти."
+
+msgid "Allowed (plugin settings): %s."
+msgstr "Пускаются (из настроек плагина): %s."
+
+msgid "Allowed (this survey): %s."
+msgstr "Пускаются (настройка опроса): %s."
+
+msgid "Denied (plugin settings): %s."
+msgstr "Не пускаются (из настроек плагина): %s."
+
+msgid "Denied (this survey): %s."
+msgstr "Не пускаются (настройка опроса): %s."
+
+msgid "The question \"%s\" is not a short free text question: nothing is filled in from Keycloak."
+msgstr "Вопрос «%s» — не «Короткий свободный текст»: из Keycloak в него ничего не подставляется."
+
+msgid "Questions are filled in from Keycloak only when the survey requires the sign-in."
+msgstr "Вопросы заполняются из Keycloak, только когда опрос требует входа."
+
+msgid "Filled in from Keycloak, read-only: %s. The response says who answered. If the account has no such value, the person types it in (a hidden question stays empty)."
+msgstr "Заполняются из Keycloak, изменить нельзя: %s. По ответу видно, кто отвечал. Если в учётной записи значения нет, человек вписывает его сам (скрытый вопрос останется пустым)."
+
+msgid "Nothing about the person is stored in the responses. To store it, add short free text questions with the codes %s (hidden ones work too)."
+msgstr "В ответы ничего о человеке не записывается. Чтобы записывать, добавьте вопросы «Короткий свободный текст» с кодами %s (можно скрытые)."
+
+msgid "The survey has a participant table, so LimeSurvey also asks for an access code. With the sign-in the table is usually not needed."
+msgstr "У опроса есть таблица участников, поэтому LimeSurvey ещё и спрашивает код доступа. При входе через Keycloak таблица обычно не нужна."
+
+msgid "The provider is not configured on the plugin settings page: the survey shows an error instead of the sign-in."
+msgstr "Провайдер не настроен в настройках плагина: вместо входа опрос покажет ошибку."
+
+msgid "accounts from this directory folder (staff), not contractors from other folders"
+msgstr "учётки из этой папки каталога (штатные сотрудники), без подрядчиков из других папок"
+
+msgid "people with this realm role"
+msgstr "те, у кого есть эта роль realm"
+
+msgid "people with this role of the client \"limesurvey\""
+msgstr "те, у кого есть эта роль клиента «limesurvey»"
+
+msgid "members of the group Staff and its subgroups"
+msgstr "участники группы Staff и её подгрупп"
+
+msgid "e-mail in this domain"
+msgstr "почта в этом домене"
+
+msgid "nobody from the folder Bots"
+msgstr "никого из папки Bots"
+
+msgid "not this login"
+msgstr "не этот логин"
+
+msgid "How to write the conditions"
+msgstr "Как писать условия"
+
+msgid "One condition per line: claim of the token = value. A person gets in when one \"Allow\" line matches (or \"Allow\" is empty) and no \"Deny\" line does."
+msgstr "Одно условие в строке: поле токена = значение. Человека пускают, если совпала одна из строк «Кого пускать» (или там пусто) и не совпала ни одна строка «Кого не пускать»."
+
+msgid "<code>*</code> — any characters; case does not matter; a line starting with <code>#</code> is a comment."
+msgstr "<code>*</code> — любые символы; регистр не важен; строка с <code>#</code> в начале — комментарий."
+
+msgid "Dots go into nested claims (<code>realm_access.roles</code>); a list claim (roles, groups) matches when one of its elements does."
+msgstr "Точка — вложенное поле (<code>realm_access.roles</code>); поле-список (роли, группы) совпадает, если совпал один из элементов."
+
+msgid "A claim the token does not have matches nothing. A line that cannot be read lets nobody in."
+msgstr "Если поля в токене нет, оно ни с чем не совпадает. Нераспознанная строка не пускает никого."
+
+msgid "Which claims there are: Keycloak → Clients → the client → Client scopes → Evaluate → a user → Generated ID token."
+msgstr "Какие поля есть: Keycloak → Clients → клиент → Client scopes → Evaluate → пользователь → Generated ID token."
+
+msgid "always; identifies the person"
+msgstr "всегда; по нему узнаётся человек"
+
+msgid "kcPhone; the user needs the attribute phoneNumber"
+msgstr "kcPhone; у пользователя должен быть атрибут phoneNumber"
+
+msgid "conditions on roles (they are in the access token, the plugin reads it too)"
+msgstr "условия по ролям (они в access token, плагин читает и его)"
+
+msgid "Scopes: what to write"
+msgstr "Scopes: что писать"
+
+msgid "Scope"
+msgstr "Scope"
+
+msgid "Claims in the token"
+msgstr "Поля в токене"
+
+msgid "Needed for"
+msgstr "Для чего"
+
+msgid "Usual value: openid profile email. Add phone for kcPhone, roles if the client does not have it as a default scope."
+msgstr "Обычное значение: openid profile email. Для kcPhone добавьте phone; roles — если у клиента он не стоит в Default."
+
+msgid "Default client scopes of the client come even when not listed here; optional ones come only when listed. A scope the client does not have at all makes Keycloak refuse the sign-in (invalid_scope)."
+msgstr "Scopes клиента с типом Default приходят, даже если их здесь нет; Optional — только если перечислены. Scope, которого у клиента нет вовсе, Keycloak отклоняет, и вход не проходит (invalid_scope)."
+
+msgid "Mappers added to the client itself (its dedicated scope), for example ldap_dn or groups, come always — no scope needed."
+msgstr "Мапперы самого клиента (его dedicated scope), например ldap_dn или groups, приходят всегда — scope для них не нужен."
+
+msgid "Clients → Create client: type OpenID Connect, a Client ID (for example limesurvey)."
+msgstr "Clients → Create client: тип OpenID Connect, Client ID (например, limesurvey)."
+
+msgid "Capability config: Client authentication on; of the flows only Standard flow."
+msgstr "Capability config: Client authentication — включить; из потоков — только Standard flow."
+
+msgid "Login settings: Valid redirect URIs — %s (a * at the end covers the parameters; add every host name the surveys are opened with); Valid post logout redirect URIs — %s."
+msgstr "Login settings: Valid redirect URIs — %s (* в конце покрывает параметры; добавьте все имена хоста, по которым открывают опросы); Valid post logout redirect URIs — %s."
+
+msgid "Advanced → Proof Key for Code Exchange Code Challenge Method: S256."
+msgstr "Advanced → Proof Key for Code Exchange Code Challenge Method: S256."
+
+msgid "Credentials → Client secret: copy it into this page."
+msgstr "Credentials → Client secret: скопируйте на эту страницу."
+
+msgid "Client scopes: default basic, profile, email (and roles for conditions on roles); phone as optional for kcPhone."
+msgstr "Client scopes: Default — basic, profile, email (и roles для условий по ролям); phone — Optional, для kcPhone."
+
+msgid "Conditions on the directory folder (Active Directory / LDAP): Client scopes → the …-dedicated scope → Add mapper → By configuration → User Attribute: User Attribute LDAP_ENTRY_DN, Token Claim Name ldap_dn, Claim JSON Type String, Add to ID token on."
+msgstr "Условия по папке каталога (Active Directory / LDAP): Client scopes → …-dedicated → Add mapper → By configuration → User Attribute: User Attribute LDAP_ENTRY_DN, Token Claim Name ldap_dn, Claim JSON Type String, Add to ID token — включить."
+
+msgid "Conditions on groups: the same place → Group Membership: Token Claim Name groups, Full group path on, Add to ID token on. Groups of the directory need a group mapper in User federation."
+msgstr "Условия по группам: там же → Group Membership: Token Claim Name groups, Full group path — включить, Add to ID token — включить. Группы каталога появятся в Keycloak только с group-маппером в User federation."
+
+msgid "Check: Client scopes → Evaluate → choose a user → Generated ID token. These claims can be used in the conditions and the kc* questions."
+msgstr "Проверка: Client scopes → Evaluate → выбрать пользователя → Generated ID token. Эти поля можно использовать в условиях и вопросах kc*."
+
+msgid "How to set up the client in Keycloak"
+msgstr "Как настроить клиент в Keycloak"
+
+msgid "e-mail"
+msgstr "e-mail"
+
+msgid "full name"
+msgstr "ФИО"
+
+msgid "last name"
+msgstr "фамилия"
+
+msgid "first name"
+msgstr "имя"
+
+msgid "middle name"
+msgstr "отчество"
+
+msgid "login"
+msgstr "логин"
+
+msgid "phone"
+msgstr "телефон"
+
+msgid "Sign in to take this survey."
+msgstr "Чтобы пройти опрос, войдите."
+
+msgid "You are signed in as %s. This account may not take this survey."
+msgstr "Вы вошли как %s. Этой учётной записи опрос недоступен."
+
+msgid "Taken from your account, cannot be changed."
+msgstr "Из вашей учётной записи, изменить нельзя."
+
+msgid "Sign in again"
+msgstr "Войти снова"
+
+msgid "Sign in with another account"
+msgstr "Войти под другой учётной записью"
+
+msgid "Access denied"
+msgstr "Доступ закрыт"
+
+msgid "The sign-in has expired or was started in another browser. Open the survey link again."
+msgstr "Вход устарел или был начат в другом браузере. Откройте ссылку на опрос ещё раз."
+
+msgid "The sign-in was cancelled."
+msgstr "Вход отменён."
+
+msgid "The sign-in service is not available. Please try again later."
+msgstr "Служба входа недоступна. Попробуйте позже."
+
+msgid "The sign-in did not succeed. Please try again."
+msgstr "Войти не удалось. Попробуйте ещё раз."
+
+msgid "Sign-in"
+msgstr "Вход"
+
+msgid "Sign-in to the admin panel"
+msgstr "Вход в админку"
+
+msgid "A \"Sign in with Keycloak\" button above the login form. The usual form stays, for example for the local administrator when the provider is down."
+msgstr "Кнопка «Войти через Keycloak» над формой входа. Обычная форма остаётся — например, для локального администратора на случай, если провайдер недоступен."
+
+msgid "Button on the login form"
+msgstr "Кнопка на форме входа"
+
+msgid "Off"
+msgstr "Выключена"
+
+msgid "On"
+msgstr "Включена"
+
+msgid "Allow to the admin panel"
+msgstr "Кого пускать в админку"
+
+msgid "Same conditions as for surveys. Empty — nobody: the admin panel is never open to everybody who can sign in."
+msgstr "Условия те же, что для опросов. Пусто — никого: админка не открывается всем, кто может войти."
+
+msgid "Deny the admin panel"
+msgstr "Кого не пускать в админку"
+
+msgid "One matching line refuses, even when the person is allowed. Not taken from the \"Deny\" for surveys."
+msgstr "Одна подходящая строка — отказ, даже если человек подходит под «Кого пускать». «Кого не пускать» для опросов здесь не действует."
+
+msgid "Create the user at the first sign-in"
+msgstr "Создавать пользователя при первом входе"
+
+msgid "With login, name and e-mail from the provider. Off — only people who already have a user in LimeSurvey get in."
+msgstr "С логином, именем и e-mail из провайдера. «Нет» — входят только те, у кого уже есть пользователь в LimeSurvey."
+
+msgid "Yes"
+msgstr "Да"
+
+msgid "No"
+msgstr "Нет"
+
+msgid "A created user may create surveys"
+msgstr "Созданный пользователь может создавать опросы"
+
+msgid "Sign in with Keycloak"
+msgstr "Войти через Keycloak"
+
+msgid "or with the form below"
+msgstr "или через форму ниже"
+
+msgid "Sign-in to the admin panel with Keycloak is switched off."
+msgstr "Вход в админку через Keycloak выключен."
+
+#, php-format
+msgid "%s, you have no access to the admin panel. Ask the administrator of LimeSurvey."
+msgstr "%s, у вас нет доступа к админке. Обратитесь к администратору LimeSurvey."
+
+msgid "The sign-in has expired. Please try again."
+msgstr "Вход устарел. Попробуйте ещё раз."
+
+msgid "You have no access to the admin panel."
+msgstr "У вас нет доступа к админке."
+
+msgid "The first administrator signs in with the form only."
+msgstr "Первый администратор входит только через форму."
+
+msgid "You have no user in LimeSurvey. Ask the administrator of LimeSurvey."
+msgstr "У вас нет пользователя в LimeSurvey. Обратитесь к администратору LimeSurvey."
+
+msgid "The provider did not send the login or the e-mail, a user cannot be created."
+msgstr "Провайдер не передал логин или e-mail — пользователя не создать."
+
+msgid "The user could not be created."
+msgstr "Не удалось создать пользователя."
+
+msgid "The user in LimeSurvey: the one with the same login (preferred_username, case ignored), otherwise the only one with the same e-mail (when the provider says it is verified), otherwise a new one if \"Create the user\" is on."
+msgstr "Пользователь LimeSurvey: с тем же логином (preferred_username, регистр не важен), иначе единственный с тем же e-mail (если провайдер подтвердил e-mail), иначе новый, если включено «Создавать пользователя»."
+
+msgid "The first administrator (user id 1) signs in with the form only — keep it for the case the provider is down."
+msgstr "Первый администратор (пользователь с id 1) входит только через форму — оставьте его на случай, если провайдер недоступен."
+
+msgid "Groups of the directory as roles: in the realm, User federation → the LDAP provider → Mappers → add a mapper of type role-ldap-mapper, \"LDAP Roles DN\" = the folder with the groups, \"Use Realm Roles Mapping\" off, \"Client ID\" = this client. The members of a group then get the client role with the name of the group:"
+msgstr "Группы каталога как роли: в realm — User federation → провайдер LDAP → Mappers → добавить маппер типа role-ldap-mapper, «LDAP Roles DN» = папка с группами, «Use Realm Roles Mapping» выключено, «Client ID» = этот клиент. Тогда участники группы получают роль клиента с именем группы:"
+
+msgid "Signing out of LimeSurvey also ends the session in Keycloak and comes back to the login page; that address must be allowed in \"Valid post logout redirect URIs\" of the client:"
+msgstr "Выход из LimeSurvey завершает и сеанс в Keycloak, а потом возвращает на страницу входа; этот адрес должен быть разрешён в «Valid post logout redirect URIs» клиента:"

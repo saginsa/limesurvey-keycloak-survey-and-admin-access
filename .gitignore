@@ -1,0 +1,4 @@
+.DS_Store
+/dist/
+*.pot~
+tests/integration/limesurvey.tar.gz

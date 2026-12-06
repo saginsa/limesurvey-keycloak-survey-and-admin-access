@@ -1,0 +1,101 @@
+{
+  "realm": "test",
+  "enabled": true,
+  "sslRequired": "none",
+  "roles": {
+    "realm": [
+      {
+        "name": "survey-takers"
+      }
+    ]
+  },
+  "users": [
+    {
+      "username": "alice",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Alice",
+      "lastName": "Tester",
+      "email": "alice@example.org",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "alice-pw",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "survey-takers",
+        "default-roles-test"
+      ],
+      "attributes": {
+        "middleName": [
+          "Ivanovna"
+        ],
+        "phoneNumber": [
+          "+7 900 000 00 01"
+        ],
+        "dn": [
+          "CN=Alice Tester,OU=Personnel,OU=Users,OU=Test,DC=example,DC=org"
+        ]
+      }
+    },
+    {
+      "username": "bob",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Bob",
+      "lastName": "Other",
+      "email": "bob@example.org",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "bob-pw",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-test"
+      ],
+      "attributes": {
+        "dn": [
+          "CN=Bob Other,OU=ooo_contractor,OU=Company guests,OU=Users,OU=Test,DC=example,DC=org"
+        ]
+      }
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "limesurvey-respondents",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "test-client-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": [
+        "http://localhost:8099/index.php/plugins/direct*"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8099/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "ldap_dn",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "dn",
+            "claim.name": "ldap_dn",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

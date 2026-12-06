@@ -1,0 +1,199 @@
+# KeycloakSurveyAndAdminAccess — Keycloak sign-in for LimeSurvey
+
+**LimeSurvey 7 plugin · Keycloak / OpenID Connect (OIDC) single sign-on (SSO) for surveys and the admin panel ·
+access by roles, Active Directory / LDAP groups or any token claim · English and Russian**
+
+- **Surveys.** Switch it on in a survey, and only people signed in with Keycloak (or another OpenID Connect
+  provider) can take it. Other surveys stay open as usual.
+- **Who gets in.** Two simple lists, *Allow* and *Deny*, of conditions on the token: a role, a directory group or
+  folder, an e-mail domain, a login.
+- **Who answered.** Questions with the codes `kcEmail`, `kcName`, `kcLogin`, … are filled from the account and
+  cannot be changed by the respondent.
+- **Admin panel (optional).** A *Sign in with Keycloak* button on the LimeSurvey login page, for the people the
+  admin conditions allow. The usual login form stays.
+
+## Quick start
+
+1. **Keycloak**: create a client — OpenID Connect, *Client authentication* on, *Standard flow* only,
+   *Valid redirect URIs* `https://<survey host>/index.php/plugins/direct*`,
+   *Valid post logout redirect URIs* `https://<survey host>/*`, PKCE method `S256` (Advanced).
+2. **LimeSurvey**: download `KeycloakSurveyAndAdminAccess-<version>.zip` from
+   [Releases](https://github.com/saginsa/limesurvey-keycloak-survey-and-admin-access/releases), then Configuration →
+   Plugins → **Upload & install**, activate.
+3. **Plugin settings**: *Issuer URL* `https://<keycloak>/realms/<realm>`, *Client ID*, *Client secret*. The
+   status line shows whether the provider answers. The page also explains scopes and the Keycloak setup.
+4. **A survey**: Survey settings → Plugins → *Who can take this survey*: *Only people signed in with Keycloak*.
+
+That's it: the survey now asks to sign in. Restrict it further with *Allow* / *Deny* if needed.
+
+## Who may take a survey: Allow and Deny
+
+One condition per line, `claim = value`:
+
+- **Allow** — one matching line is enough. Empty — everybody who can sign in.
+- **Deny** — one matching line refuses, even when the person is allowed.
+
+`*` matches any characters, case does not matter, `#` starts a comment. Dots go into nested claims
+(`realm_access.roles`); a list claim (roles, groups) matches when one of its elements does. A line the plugin
+cannot read lets **nobody** in, and the settings page shows it.
+
+| Condition | Who |
+|---|---|
+| `realm_access.roles = survey-takers` | people with this realm role |
+| `resource_access.limesurvey.roles = pilots` | people with this client role |
+| `ldap_dn = *,OU=Staff,DC=example,DC=org` | accounts from this directory folder |
+| `groups = /Staff/*` | members of the group Staff and its subgroups |
+| `email = *@example.org` | e-mail in this domain |
+| `preferred_username = ivanov` | this login |
+
+The lists in the **plugin settings** apply to every protected survey. In a survey, its own *Allow* replaces the
+plugin's one, its own *Deny* is added to the plugin's one. Example — staff only, without service and test
+accounts, in the plugin settings:
+
+```
+Allow:  ldap_dn = *,OU=Staff,DC=example,DC=org
+Deny:   ldap_dn = *,OU=Bots,*
+        ldap_dn = *,OU=Test Users,*
+```
+
+People who may not take the survey see "Access denied" and a link to sign in with another account. The survey
+settings page shows which conditions apply to the survey and where they come from.
+
+## Fields from Keycloak
+
+Give a **short free text** question one of these codes (case does not matter):
+
+| Question code | Value | Claim | Scope |
+|---|---|---|---|
+| `kcEmail` | e-mail | `email` | `email` |
+| `kcName` | full name | `name` | `profile` |
+| `kcFamily` | last name | `family_name` | `profile` |
+| `kcGiven` | first name | `given_name` | `profile` |
+| `kcMiddle` | middle name | `middle_name` | `profile` |
+| `kcLogin` | login | `preferred_username` | `profile` |
+| `kcPhone` | phone | `phone_number` | `phone` |
+
+- The field shows the person's value and is read-only. The server overwrites whatever the browser sends and the
+  saved response, so the value always comes from the account.
+- No value in the account (no phone, say) — the person sees an ordinary field and types it in.
+- To store a value without showing it, turn on *Always hide this question* for the question.
+- These are ordinary questions: exports and scripts that read responses work as usual.
+- Without such questions nothing about the person is stored. Still, people signed in, so do not call such a
+  survey anonymous; for a truly anonymous survey leave the plugin off.
+
+## Admin panel
+
+Plugin settings → *Sign-in to the admin panel*: turn on the button and fill *Allow to the admin panel*.
+**An empty Allow lets nobody in** — the admin panel is never open to everybody who can sign in.
+
+- The LimeSurvey user is the one with the same login (case ignored), otherwise the only one with the same
+  verified e-mail. Users created by the LDAP plugin keep working.
+- No user yet — it is created at the first sign-in with the name and e-mail from the token, with the permission
+  to create surveys. Both can be switched off.
+- The first administrator (user id 1) signs in with the form only — keep it for the case Keycloak is down.
+- Signing out of LimeSurvey ends the Keycloak session too.
+
+**Access through a directory group**, as with the LDAP plugin. In the realm: User federation → the LDAP provider
+→ Mappers → add a **role-ldap-mapper**:
+
+| Setting | Value |
+|---|---|
+| LDAP Roles DN | the folder with the groups for LimeSurvey, e.g. `OU=LimeSurvey,OU=Groups,DC=example,DC=org` |
+| Role Name LDAP Attribute / Object Classes | `cn` / `group` |
+| Mode | `READ_ONLY` |
+| Use Realm Roles Mapping | off |
+| Client ID | the client of the plugin |
+
+Every group of that folder becomes a role of the client. Then:
+
+```
+Allow to the admin panel:  resource_access.<client>.roles = LimeSurvey-Users
+```
+
+From now on, adding a person to the group in the directory is all it takes.
+
+## Keycloak details
+
+**Scopes** (plugin setting, usually `openid profile email`):
+
+| Scope | Claims | Needed for |
+|---|---|---|
+| `openid` | `sub` | always (added by the plugin) |
+| `profile` | `name`, `given_name`, `family_name`, `middle_name`, `preferred_username` | `kcName`, `kcGiven`, `kcFamily`, `kcMiddle`, `kcLogin` |
+| `email` | `email`, `email_verified` | `kcEmail` |
+| `phone` | `phone_number` | `kcPhone` |
+| `roles` | `realm_access.roles`, `resource_access.<client>.roles` | conditions on roles |
+
+Default client scopes come even when not listed; optional ones only when listed. A scope the client does not
+have makes Keycloak refuse the sign-in (`invalid_scope`).
+
+**Directory folder** (`ldap_dn`): Keycloak keeps `LDAP_ENTRY_DN` for users imported from LDAP / Active Directory.
+Put it into the token: Clients → *your client* → Client scopes → *…-dedicated* → Add mapper → By configuration →
+**User Attribute**, user attribute `LDAP_ENTRY_DN`, token claim name `ldap_dn`, *Add to ID token* on.
+
+**Groups** (`groups`): a *Group Membership* mapper with the full group path.
+
+**Middle name and phone** appear only when the user has them: map the directory attributes to user attributes
+(User federation → LDAP → Mappers → user-attribute-ldap-mapper, e.g. `middleName` → `middleName`,
+`mobile` → `phoneNumber`); for the phone also add the optional scope `phone` to the client and to *Scopes*.
+
+Check what the token holds: Client scopes → Evaluate → a user → Generated ID token.
+
+## Settings in config.php
+
+The settings can be fixed in `application/config/config.php`; they then win over the settings page:
+
+```php
+'config' => array(
+    'KeycloakSurveyAndAdminAccess' => array(
+        'issuer' => 'https://keycloak.example.org/realms/example',
+        'clientId' => 'limesurvey',
+        'clientSecret' => '...',
+    ),
+),
+```
+
+Keys: `issuer`, `clientId`, `clientSecret`, `scopes`, `maxAuthAge`, `allow`, `deny`, `adminLogin`,
+`adminAllow`, `adminDeny`, `adminCreateUsers`, `adminCreateSurveys` (conditions separated by `\n`, switches 0/1).
+A secret entered on the page is stored encrypted and never shown.
+
+## Good to know
+
+- **Deactivating the plugin opens the protected surveys to everybody.** Close those surveys first.
+- The sign-in lasts until the browser is closed or the person signs out of Keycloak, and at most
+  *Sign in again after* hours (12 by default). If it ends in the middle of a survey, the person signs in again and
+  continues where they were.
+- Survey previews from the editor are not gated for people who may edit the survey.
+- How it works: authorization code flow with PKCE, confidential client; the ID token comes straight from the
+  token endpoint over TLS and is checked (issuer, audience, expiry, nonce).
+- Needs PHP with curl; LimeSurvey must reach the provider.
+
+## Languages
+
+English and Russian, following the language of the admin or of the survey. To add a language, copy
+`locale/ru/ru.po` to `locale/<code>/<code>.po` and translate it; `tests/static.sh` reports missing strings.
+
+## Development
+
+- `tools/build-zip.sh` — builds the release zip (runs `tests/static.sh` first).
+- `tests/static.sh` — PHP syntax, config.xml, translations, no secrets.
+- `tests/integration/run.sh` — LimeSurvey 7.5.1, MySQL and Keycloak 26 in Docker: installs the zip and goes
+  through all of the above. `KEEP=1` leaves the containers running.
+
+## License
+
+GPL-3.0-or-later, see [LICENSE.txt](LICENSE.txt).
+
+## На русском
+
+Плагин для LimeSurvey 7: вход через Keycloak (или другой провайдер OpenID Connect) перед прохождением выбранных
+опросов и, по желанию, вход в админку LimeSurvey (SSO).
+
+- В опросе: Настройки опроса → Плагины → «Только вошедшие через Keycloak».
+- Кого пускать, задают списки «Кого пускать» / «Кого не пускать» по данным токена: роль, группа или папка
+  Active Directory / LDAP, домен почты, логин.
+- Вопросы с кодами `kcEmail`, `kcName`, `kcLogin` и др. заполняются из учётной записи, изменить их нельзя.
+- Вход в админку — кнопкой «Войти через Keycloak»; обычная форма остаётся.
+
+Интерфейс плагина — на русском и английском. Установка: Конфигурация → Плагины → «Загрузить и установить»
+zip-архив из раздела [Releases](https://github.com/saginsa/limesurvey-keycloak-survey-and-admin-access/releases).
