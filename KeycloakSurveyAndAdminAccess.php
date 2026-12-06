@@ -627,8 +627,9 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         if (!isset($values[$field]) || trim((string) ($_SESSION['responses_' . $sid][$field] ?? '')) !== '') {
             return;
         }
-        $_SESSION['responses_' . $sid][$field] = $values[$field];
-        $value = CHtml::encode($values[$field]);
+        $raw = $this->fitValidation((int) $event->get('qid'), $values[$field]);
+        $_SESSION['responses_' . $sid][$field] = $raw;
+        $value = CHtml::encode($raw);
         $html = preg_replace_callback(
             '/<input\b[^>]*\bid="answer' . preg_quote($field, '/') . '"[^>]*>/',
             function ($m) use ($value) {
@@ -642,6 +643,21 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         if ($count) {
             $event->set('answers', $html . '<div class="form-text text-muted">' . $this->t('Taken from your account, correct it if needed.', 'html') . '</div>');
         }
+    }
+
+    /**
+     * The question's own validation decides the format: +7 900 000-00-01 becomes 79000000001 when only digits pass.
+     * The value is kept as it is when it already passes, when only digits do not pass either, or without validation.
+     */
+    private function fitValidation($qid, $value)
+    {
+        $question = Question::model()->findByPk($qid);
+        $preg = $question === null ? '' : trim((string) $question->preg);
+        if ($preg === '' || @preg_match($preg, $value) !== 0) {
+            return $value;
+        }
+        $digits = preg_replace('/\D+/', '', $value);
+        return ($digits !== '' && @preg_match($preg, $digits) === 1) ? $digits : $value;
     }
 
     /** The saved response gets the values from Keycloak, whatever the pages sent */

@@ -369,6 +369,17 @@ check(row == [list(expect.values()) + ["free text", "+7 911 111 11 11"]],
       "response has the values from Keycloak; corrected phone kept; long text kcFamily untouched", row)
 check(sql("SELECT `%s` FROM lime_responses_%d WHERE submitdate IS NOT NULL" % (KCF["kcGiven"], S_KC)) == [["Alice"]],
       "hidden kcGiven (Always hide): stored in the response")
+sql("UPDATE lime_questions SET preg = '/^7[0-9]{10}$/' WHERE qid = %s;" % KCF["kcPhone"][1:])
+alice5 = Browser()
+status, url, body = alice5.open_survey(S_KC, "alice", "alice-pw", "&newtest=Y")
+check('value="79000000001"' in kc_input(body, "kcPhone"), "kcPhone with validation 7XXXXXXXXXX: digits only filled in",
+      kc_input(body, "kcPhone"))
+sql("UPDATE lime_questions SET preg = '/^[a-z]+$/' WHERE qid = %s;" % KCF["kcPhone"][1:])
+alice5 = Browser()
+status, url, body = alice5.open_survey(S_KC, "alice", "alice-pw", "&newtest=Y")
+check('value="+7 900 000 00 01"' in kc_input(body, "kcPhone"), "validation that digits do not pass either: value as is",
+      kc_input(body, "kcPhone"))
+sql("UPDATE lime_questions SET preg = '' WHERE qid = %s;" % KCF["kcPhone"][1:])
 bob4 = Browser()
 status, url, body = bob4.open_survey(S_KC, "bob", "bob-pw")
 check('value="bob"' in kc_input(body, "kcLogin"), "bob: own login")

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1 — 2026-12-06
+
+- `kcPhone` follows the question's validation: when the account value does not pass it, only the digits are
+  filled in, if they pass.
+
 ## 1.1.0 — 2026-12-06
 
 - `kcPhone` is filled in from the account but stays editable: the person may correct the phone, and the corrected

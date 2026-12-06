@@ -76,7 +76,8 @@ Give a **short free text** question one of these codes (case does not matter):
 - The field shows the person's value and is read-only. The server overwrites whatever the browser sends and the
   saved response, so the value always comes from the account.
 - **Except `kcPhone`**: the phone is only filled in, and the person may correct it (phones in directories go
-  stale). The corrected value is saved.
+  stale). The corrected value is saved. When the question has a validation the value does not pass, only its
+  digits are filled in if they pass (`+7 900 000-00-01` → `79000000001` for `/^7[0-9]{10}$/`).
 - No value in the account (no phone, say) — the person sees an ordinary field and types it in.
 - To store a value without showing it, turn on *Always hide this question* for the question.
 - These are ordinary questions: exports and scripts that read responses work as usual.
@@ -199,7 +200,8 @@ GPL-3.0-or-later, see [LICENSE.txt](LICENSE.txt).
 - Кого пускать, задают списки «Кого пускать» / «Кого не пускать» по данным токена: роль, группа или папка
   Active Directory / LDAP, домен почты, логин.
 - Вопросы с кодами `kcEmail`, `kcName`, `kcLogin` и др. заполняются из учётной записи, изменить их нельзя;
-  телефон (`kcPhone`) только подставляется — его можно исправить.
+  телефон (`kcPhone`) только подставляется — его можно исправить; при проверке формата у вопроса номер
+  подгоняется под неё (только цифры).
 - Вход в админку — кнопкой «Войти через Keycloak»; обычная форма остаётся.
 - Если перед LimeSurvey стоит прокси или WAF с белым списком адресов, разрешите
   `/index.php/plugins/direct?plugin=KeycloakSurveyAndAdminAccess&function=callback` (и `logout`, `admin`),
