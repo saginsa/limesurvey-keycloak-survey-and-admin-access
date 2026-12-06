@@ -1,5 +1,7 @@
 # KeycloakSurveyAndAdminAccess — Keycloak sign-in for LimeSurvey
 
+[![CI](https://github.com/saginsa/limesurvey-keycloak-survey-and-admin-access/actions/workflows/ci.yml/badge.svg)](https://github.com/saginsa/limesurvey-keycloak-survey-and-admin-access/actions/workflows/ci.yml)
+
 **LimeSurvey 7 plugin · Keycloak / OpenID Connect (OIDC) single sign-on (SSO) for surveys and the admin panel ·
 access by roles, Active Directory / LDAP groups or any token claim · English and Russian**
 
@@ -218,6 +220,9 @@ English and Russian, following the language of the admin or of the survey. To ad
 - `tests/static.sh` — PHP syntax, config.xml, translations, no secrets.
 - `tests/integration/run.sh` — LimeSurvey 7.5.1, MySQL and Keycloak 26 in Docker: installs the zip and goes
   through all of the above. `KEEP=1` leaves the containers running.
+- CI (GitHub Actions, `.github/workflows/ci.yml`): every push and pull request runs `tests/static.sh` with phpcs
+  and codespell, builds the zip (downloadable from the run) and runs the integration tests. Pushing a tag `vX.Y.Z`
+  that matches `<version>` in `config.xml` also publishes the release with the zip, notes taken from `CHANGELOG.md`.
 
 ## License
 
