@@ -34,3 +34,4 @@ compose down -v --remove-orphans >/dev/null 2>&1 || true
 compose up -d --build --wait
 compose exec -T -u www-data web php application/commands/console.php install admin "${KSA_ADMIN_PASSWORD:-Ksa-test-2026}" Admin admin@example.com
 python3 "$here/test_plugin.py"
+python3 "$here/../security/attack.py"

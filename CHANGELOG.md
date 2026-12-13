@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.2 — 2026-12-13
+
+Security review with attacks on the test setup (`tests/security/attack.py`, 55 attacks) and OWASP ZAP.
+
+- Admin panel: the LimeSurvey user is found by login or e-mail exactly (case ignored). The database compared
+  by its collation, so a provider login like `álice` or a full-width `ａｌｉｃｅ` signed in as the user `alice`.
+- Admin panel: `email_verified` counts only when it is `true` (or the text `"true"`); the text `"false"`, which some
+  providers send, counted as verified.
+- "Sign in with another account" works only from the link of the "Access denied" page: another site could sign a
+  person out in the middle of a survey and drop the answers not saved yet.
+- A name with `$0` or `\0` from the account is shown in a `kc*` field as it is (it was read as a reference of the
+  replacement and cut the field).
+- An answer of the provider with a list where text is expected (`nonce`, `id_token`, `access_token`) is refused
+  without a PHP warning.
+- `tests/security/`: the attacks (run with the integration tests and in CI) and a ZAP scan of the plugin's pages.
+
 ## 1.3.1 — 2026-12-06
 
 - Fewer database queries: the plugin settings and the mode of a survey are read once per request (LimeSurvey

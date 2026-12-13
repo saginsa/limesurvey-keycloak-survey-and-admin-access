@@ -883,7 +883,10 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         $html = preg_replace_callback(
             '/<input\b[^>]*\bid="answer' . preg_quote($field, '/') . '"[^>]*>/',
             function ($m) use ($attributes) {
-                return preg_replace('/\s*\/?>$/', $attributes, preg_replace('/\s(value|readonly)="[^"]*"/', '', $m[0]));
+                // A callback, not a replacement string: $0 or \0 in a name must stay as it is
+                return preg_replace_callback('/\s*\/?>$/', function () use ($attributes) {
+                    return $attributes;
+                }, preg_replace('/\s(value|readonly)="[^"]*"/', '', $m[0]));
             },
             (string) $event->get('answers'),
             1,
@@ -965,8 +968,14 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
                 'description' => $this->t('Sign in again', 'html'),
             );
         } elseif ($otherAccount) {
+            if (empty($_SESSION[self::SESSION_KEY]['logoutToken'])) {
+                $_SESSION[self::SESSION_KEY]['logoutToken'] = $this->randomString(16);
+            }
             $link = array(
-                'url' => CHtml::encode(App()->createUrl('plugins/direct', array('plugin' => get_class($this), 'function' => 'logout', 'sid' => $sid))),
+                'url' => CHtml::encode(App()->createUrl('plugins/direct', array(
+                    'plugin' => get_class($this), 'function' => 'logout', 'sid' => $sid,
+                    't' => $_SESSION[self::SESSION_KEY]['logoutToken'],
+                ))),
                 'type' => 'restart-survey',
                 'description' => $this->t('Sign in with another account', 'html'),
             );
@@ -1151,8 +1160,14 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
     private function logout()
     {
         $sid = (int) App()->request->getQuery('sid', 0);
-        $this->forgetPerson();
         $back = App()->createAbsoluteUrl('survey/index', array('sid' => $sid));
+        // Only from the link of the "Access denied" page: another site must not sign the person out mid-survey
+        $token = (string) ($_SESSION[self::SESSION_KEY]['logoutToken'] ?? '');
+        if ($token === '' || !hash_equals($token, (string) App()->request->getQuery('t', ''))) {
+            App()->getController()->redirect($back);
+        }
+        unset($_SESSION[self::SESSION_KEY]['logoutToken']);
+        $this->forgetPerson();
         $this->endProviderSession(array('post_logout_redirect_uri' => $back));
         App()->getController()->redirect($back);
     }
@@ -1210,10 +1225,12 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         ), array('Authorization: Basic ' . base64_encode(rawurlencode($clientId) . ':' . rawurlencode($this->conf('clientSecret')))));
         $json = json_decode($body, true);
         if ($status !== 200 || !is_array($json)) {
-            $reason = is_array($json) ? trim(($json['error'] ?? '') . ' ' . ($json['error_description'] ?? '')) : substr($body, 0, 200);
+            $reason = is_array($json)
+                ? trim($this->scalarText($json['error'] ?? '') . ' ' . $this->scalarText($json['error_description'] ?? ''))
+                : substr($body, 0, 200);
             throw new Exception(sprintf('token endpoint answered HTTP %d %s', $status, $reason));
         }
-        if (empty($json['id_token'])) {
+        if (empty($json['id_token']) || !is_string($json['id_token'])) {
             throw new Exception('no id_token (is "openid" among the scopes?)');
         }
         $id = $this->jwtPayload((string) $json['id_token']);
@@ -1230,10 +1247,10 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         if ((int) ($id['exp'] ?? 0) < time() - self::LEEWAY) {
             throw new Exception('id_token expired');
         }
-        if (!isset($id['nonce']) || !hash_equals($pending['nonce'], (string) $id['nonce'])) {
+        if (!isset($id['nonce']) || !is_string($id['nonce']) || !hash_equals($pending['nonce'], $id['nonce'])) {
             throw new Exception('id_token nonce mismatch');
         }
-        $access = isset($json['access_token']) ? $this->jwtPayload((string) $json['access_token']) : null;
+        $access = isset($json['access_token']) && is_string($json['access_token']) ? $this->jwtPayload($json['access_token']) : null;
         return array('id' => $id, 'access' => $access ?: array(), 'idToken' => (string) $json['id_token']);
     }
 
@@ -1545,12 +1562,17 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         $login = (string) $person['username'];
         $email = (string) $person['email'];
         $user = null;
+        // The database compares by its collation, where álice or ａｌｉｃｅ equal alice: the candidates it finds
+        // are compared once more here, exactly (case ignored)
         if ($login !== '') {
-            $user = User::model()->find('LOWER(users_name) = :name', array(':name' => mb_strtolower($login)));
+            $user = $this->sameText(User::model()->findAll('LOWER(users_name) = :name', array(':name' => mb_strtolower($login))), 'users_name', $login);
+            $user = count($user) === 1 ? $user[0] : null;
         }
-        $verified = !empty($person['claims']['id']['email_verified']);
+        // Only a real "true": some providers send "false" as a string
+        $flag = $person['claims']['id']['email_verified'] ?? false;
+        $verified = $flag === true || (is_string($flag) && strtolower($flag) === 'true');
         if (!$user && $email !== '' && $verified) {
-            $found = User::model()->findAll('LOWER(email) = :email', array(':email' => mb_strtolower($email)));
+            $found = $this->sameText(User::model()->findAll('LOWER(email) = :email', array(':email' => mb_strtolower($email))), 'email', $email);
             if (count($found) === 1) {
                 $user = $found[0];
             }
@@ -1582,6 +1604,15 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         }
         $this->log(sprintf('User %d "%s" created at the first sign-in', $uid, $login), CLogger::LEVEL_INFO);
         return User::model()->findByPk($uid);
+    }
+
+    /** @return User[] the users whose attribute equals the text exactly, case ignored */
+    private function sameText(array $users, $attribute, $text)
+    {
+        $text = mb_strtolower($text, 'UTF-8');
+        return array_values(array_filter($users, function ($user) use ($attribute, $text) {
+            return mb_strtolower((string) $user->$attribute, 'UTF-8') === $text;
+        }));
     }
 
     /** Signing out of LimeSurvey after a sign-in with the provider ends the provider session too */
@@ -1815,6 +1846,12 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
             }
         }
         return null;
+    }
+
+    /** A value of an answer as text for the log: scalars only */
+    private function scalarText($value)
+    {
+        return is_scalar($value) ? (string) $value : '';
     }
 
     /** Payload of a JWT without checking the signature (see the class comment), or null */
