@@ -2,3 +2,4 @@
 /dist/
 *.pot~
 tests/integration/limesurvey.tar.gz
+tests/security/zap-out/

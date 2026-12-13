@@ -247,7 +247,8 @@ and curl and sends no cookies. Without the script: `curl -s -o /dev/null -w '%{h
   (`ldap_dn`). A condition on `email` or `name` is safe only when Keycloak does not let people edit them (a
   read-only directory, the user profile). *Allow* lines are safer than *Deny*: a *Deny* line on a claim the
   token lacks matches nothing.
-- **Admin panel.** The LimeSurvey user is found by login (case ignored), then by verified e-mail; the first
+- **Admin panel.** The LimeSurvey user is found by login, then by verified e-mail (`email_verified` = `true`),
+  both exactly with case ignored (`álice` is not `alice`, whatever the collation of the database); the first
   administrator (id 1) is never signed in this way, users that LimeSurvey has disabled are not let in. Users
   with all rights other than id 1 do sign in with Keycloak when *Allow for the admin panel* lets them —
   *What to fix* lists them.
@@ -283,7 +284,13 @@ English and Russian, following the language of the admin or of the survey. To ad
 - `tools/check-protected.sh` — the outside check for monitoring (*Monitoring*).
 - `tests/static.sh` — PHP syntax, config.xml, translations, no secrets.
 - `tests/integration/run.sh` — LimeSurvey 7.5.1, MySQL and Keycloak 26 in Docker: installs the zip and goes
-  through all of the above. `KEEP=1` leaves the containers running.
+  through all of the above, then `tests/security/attack.py`. `KEEP=1` leaves the containers running.
+- `tests/security/attack.py` — attacks on the running test setup: forged and replayed `state` and `code`, login
+  CSRF, session fixation, broken ID tokens from a fake provider (issuer, audience, expiry, nonce, sub, not a JWT),
+  values from the token in the pages, `kc*` fields set from the address or the form, look-alike logins and
+  unverified e-mails for the admin panel, sign-out from another site. PASS/FAIL per attack, exit code 1 on a FAIL.
+- `tests/security/zap.sh` — OWASP ZAP (passive and active) on the plugin's own pages of the running test setup;
+  the report goes to `tests/security/zap-out/`.
 - CI (GitHub Actions, `.github/workflows/ci.yml`): every push and pull request runs `tests/static.sh` with phpcs
   and codespell, builds the zip (downloadable from the run) and runs the integration tests. Pushing a tag `vX.Y.Z`
   that matches `<version>` in `config.xml` also publishes the release with the zip, notes taken from `CHANGELOG.md`.

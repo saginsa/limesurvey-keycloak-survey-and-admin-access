@@ -1,0 +1,66 @@
+# OWASP ZAP automation plan for tests/security/zap.sh (placeholders @…@ are filled by the script).
+# Only the pages of the plugin: its direct requests, one protected survey, its settings page.
+env:
+  contexts:
+    - name: ksa
+      urls:
+        - "@TARGET@/index.php/plugins/direct?plugin=KeycloakSurveyAndAdminAccess&function=callback"
+      includePaths:
+        - "@TARGET@/index.php/plugins/direct.*"
+        - "@TARGET@/index.php/@SID@.*"
+        - "@TARGET@/index.php/admin/pluginmanager/sa/configure/id/@PID@.*"
+  parameters:
+    failOnError: false
+    progressToStdout: true
+jobs:
+  - type: replacer
+    rules:
+      - description: admin session for the plugin settings
+        url: ".*/admin/pluginmanager/.*"
+        matchType: req_header
+        matchString: Cookie
+        matchRegex: false
+        replacementString: "@ADMIN_COOKIE@"
+      - description: alice signed in with Keycloak, for the protected survey
+        url: ".*/index.php/@SID@.*"
+        matchType: req_header
+        matchString: Cookie
+        matchRegex: false
+        replacementString: "@ALICE_COOKIE@"
+  - type: requestor
+    requests:
+      - url: "@TARGET@/index.php/plugins/direct?plugin=KeycloakSurveyAndAdminAccess&function=callback&state=abc&code=def"
+      - url: "@TARGET@/index.php/plugins/direct?plugin=KeycloakSurveyAndAdminAccess&function=callback&state=abc&error=access_denied&error_description=denied"
+      - url: "@TARGET@/index.php/plugins/direct?plugin=KeycloakSurveyAndAdminAccess&function=logout&sid=@SID@&t=abc"
+      - url: "@TARGET@/index.php/plugins/direct?plugin=KeycloakSurveyAndAdminAccess&function=admin"
+      - url: "@TARGET@/index.php/@SID@?lang=en"
+      - url: "@TARGET@/index.php/@SID@?lang=en&kcEmail=x%40example.org"
+      - url: "@TARGET@/index.php/admin/pluginmanager/sa/configure/id/@PID@"
+  - type: spider
+    parameters:
+      context: ksa
+      maxDuration: 3
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+  - type: activeScan
+    parameters:
+      context: ksa
+      maxScanDurationInMins: 20
+      threadPerHost: 2
+    policyDefinition:
+      defaultStrength: medium
+      defaultThreshold: medium
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+  - type: report
+    parameters:
+      template: traditional-md
+      reportDir: /zap/wrk
+      reportFile: zap-report
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: /zap/wrk
+      reportFile: zap-report
