@@ -254,7 +254,7 @@ admin.post("/admin/pluginmanager/sa/installUploadedPlugin", {"YII_CSRF_TOKEN": c
 row = sql("SELECT id, active, load_error FROM lime_plugins WHERE name = '%s'" % NAME)
 check(row and row[0][2] in (None, "0"), "plugin installed, no load error", row)
 check(web_sh("ls /var/www/html/upload/plugins/%s" % NAME).split() ==
-      sorted(["CHANGELOG.md", "KeycloakSurveyAndAdminAccess.php", "LICENSE.txt", "README.md", "config.xml", "locale"]),
+      sorted(["CHANGELOG.md", "KeycloakSurveyAndAdminAccess.php", "LICENSE.txt", "README.md", "config.xml", "locale", "src"]),
       "only runtime files are installed")
 _, _, html, _ = admin.get("/admin/pluginmanager/sa/index")
 admin.post("/admin/pluginmanager/sa/activate", {"YII_CSRF_TOKEN": csrf(html), "pluginId": str(plugin_id())})
@@ -441,23 +441,26 @@ check("Filled in from Keycloak" in body and "kcPhone (phone, can be corrected)" 
 check("kcFamily" in body and "not a short free text question" in body, "survey settings: warning about kcFamily (long text)")
 check("The response says who answered" in body, "survey settings: the response says who answered")
 
+# The plugin asks Keycloak again after 15 s (CHECK_PAUSE); the spare seconds: the clock of a Docker VM may jump
+CHECK_WAIT = 22
+
 step("Sign-in follows the browser and the Keycloak session")
 kc = Browser()
 status, url, body = kc.open_survey(S_KC, "alice", "alice-pw", "&newtest=Y")
 check("alice@example.org" in body, "alice signed in")
-time.sleep(16)
+time.sleep(CHECK_WAIT)
 status, url, body, headers = kc.get("/%d?lang=en&newtest=Y" % S_KC, follow=False)
 check(status == 302 and "prompt=none" in headers.get("Location", ""), "new response: silent check at Keycloak", headers.get("Location"))
 status, url, body, _ = kc.get("/%d?lang=en&newtest=Y" % S_KC)
 check(url.startswith(BASE) and "alice@example.org" in body, "still signed in at Keycloak: no form", url)
-time.sleep(16)
+time.sleep(CHECK_WAIT)
 kc.jar.clear_session_cookies()  # the browser was closed: LimeSurvey's cookie stays, Keycloak's and the marker go
 check(any(c.name.startswith("LS-") or "PHPSESSID" in c.name for c in kc.jar), "LimeSurvey session cookie survived", [c.name for c in kc.jar])
 status, url, body, _ = kc.get("/%d?lang=en" % S_KC)
 check(url.startswith("http://keycloak:18080/") and "kc-form-login" in body, "after the browser was closed: Keycloak login form", url)
 status, url, body, _ = kc.keycloak_login(body, "bob", "bob-pw")
 check("bob@example.org" in body and "alice@example.org" not in body, "next person (bob) gets his own e-mail", url)
-time.sleep(16)
+time.sleep(CHECK_WAIT)
 for c in list(kc.jar):
     if c.domain.startswith("keycloak"):
         kc.jar.clear(c.domain, c.path, c.name)  # signed out at Keycloak, browser still open

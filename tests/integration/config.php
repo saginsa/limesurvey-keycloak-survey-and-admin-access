@@ -20,6 +20,19 @@ return array(
             'connectionID' => 'db',
             'sessionTableName' => '{{sessions}}',
         ),
+        // As in production: LimeSurvey switches the cache off when debug is on, and the provider metadata is cached
+        'cache' => array('class' => 'CFileCache'),
+        // Everything the plugin logs, read by the tests
+        'log' => array(
+            'routes' => array(
+                'plugin' => array(
+                    'class' => 'CFileLogRoute',
+                    'levels' => 'trace, info, error, warning',
+                    'logFile' => 'plugin.log',
+                    'categories' => 'plugin.*',
+                ),
+            ),
+        ),
         'urlManager' => array(
             'urlFormat' => 'path',
             'rules' => array(),

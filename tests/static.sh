@@ -8,7 +8,15 @@ ok()  { printf 'ok    %s\n' "$1"; }
 bad() { printf 'FAIL  %s\n' "$1"; fail=1; }
 
 # 1. PHP syntax
-if php -l KeycloakSurveyAndAdminAccess.php >/dev/null; then ok "php -l"; else bad "php -l"; fi
+code=(KeycloakSurveyAndAdminAccess.php src/*.php)
+lint=0
+for f in "${code[@]}" tests/unit/*.php; do php -l "$f" >/dev/null || lint=1; done
+if [ "$lint" = 0 ]; then ok "php -l"; else bad "php -l"; fi
+# Every file of src/ is loaded by the plugin (a forgotten require_once is a fatal error on some page later)
+for f in src/*.php; do grep -qF "/$f'" KeycloakSurveyAndAdminAccess.php || bad "$f is not loaded"; done
+
+# 2. Unit tests: what decides who gets in and where they land; no LimeSurvey needed
+if php tests/unit/run.php; then ok "unit tests"; else bad "unit tests"; fi
 
 # 3. config.xml: well-formed, required fields, version matches CHANGELOG
 if php -r '$x = simplexml_load_file("config.xml"); if (!$x) exit(1);
@@ -22,7 +30,7 @@ if grep -q "^## $version" CHANGELOG.md; then ok "CHANGELOG has $version"; else b
 
 # 4. Translations: .po compiles, every t('...') string is translated
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-xgettext --language=PHP --keyword=t --from-code=UTF-8 --no-location -o "$tmp/strings.pot" KeycloakSurveyAndAdminAccess.php
+xgettext --language=PHP --keyword=t --from-code=UTF-8 --no-location -o "$tmp/strings.pot" "${code[@]}"
 for po in locale/*/*.po; do
     lang=$(basename "$(dirname "$po")")
     if msgfmt --check -o "$tmp/$lang.mo" "$po"; then ok "msgfmt $lang"; else bad "msgfmt $lang"; fi
@@ -55,7 +63,7 @@ fi
 
 # 7. Spelling, with the LimeSurvey core settings (optional locally, always in CI)
 if command -v codespell >/dev/null; then
-    if codespell --builtin clear,rare --ignore-words-list requestor --check-filenames KeycloakSurveyAndAdminAccess.php README.md CHANGELOG.md config.xml tests; then
+    if codespell --builtin clear,rare --ignore-words-list requestor --check-filenames "${code[@]}" README.md CHANGELOG.md config.xml tests; then
         ok "codespell"; else bad "codespell"; fi
 else
     echo "skip  codespell (not installed)"
