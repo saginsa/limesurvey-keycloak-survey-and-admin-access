@@ -108,9 +108,9 @@ trait KeycloakFields
             '/<input\b[^>]*\bid="answer' . preg_quote($field, '/') . '"[^>]*>/',
             function ($m) use ($attributes) {
                 // A callback, not a replacement string: $0 or \0 in a name must stay as it is
-                return preg_replace_callback('/\s*\/?>$/', function () use ($attributes) {
+                return (string) preg_replace_callback('/\s*\/?>$/', function () use ($attributes) {
                     return $attributes;
-                }, preg_replace('/\s(value|readonly)="[^"]*"/', '', $m[0]));
+                }, (string) preg_replace('/\s(value|readonly)="[^"]*"/', '', $m[0]));
             },
             (string) $event->get('answers'),
             1,

@@ -196,7 +196,7 @@ trait SignIn
         if (empty($json['id_token']) || !is_string($json['id_token'])) {
             throw new Exception('no id_token (is "openid" among the scopes?)');
         }
-        $id = $this->jwtPayload((string) $json['id_token']);
+        $id = $this->jwtPayload($json['id_token']);
         if ($id === null) {
             throw new Exception('id_token is not a JWT');
         }
@@ -214,7 +214,7 @@ trait SignIn
             throw new Exception('id_token nonce mismatch');
         }
         $access = isset($json['access_token']) && is_string($json['access_token']) ? $this->jwtPayload($json['access_token']) : null;
-        return array('id' => $id, 'access' => $access ?: array(), 'idToken' => (string) $json['id_token']);
+        return array('id' => $id, 'access' => $access ?: array(), 'idToken' => $json['id_token']);
     }
 
     /** What the plugin keeps about the person in the PHP session */

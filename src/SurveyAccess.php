@@ -27,7 +27,7 @@ trait SurveyAccess
             return;
         }
         // Survey pages can show a themed message and redirect; the file uploader can only refuse
-        $page = App()->getController() instanceof SurveyController && !App()->request->isAjaxRequest;
+        $page = App()->getController() instanceof SurveyController && !App()->request->getIsAjaxRequest();
 
         if (isset($_SESSION[self::SESSION_KEY]['errors'][$sid])) {
             $message = $this->errorText($_SESSION[self::SESSION_KEY]['errors'][$sid]);
@@ -146,7 +146,7 @@ trait SurveyAccess
     private function startLogin($sid, $silent = false)
     {
         $request = App()->request;
-        $return = $request->isPostRequest
+        $return = $request->getIsPostRequest()
             ? App()->createUrl('survey/index', array('sid' => $sid, 'lang' => App()->language))
             : $request->getRequestUri();
         try {

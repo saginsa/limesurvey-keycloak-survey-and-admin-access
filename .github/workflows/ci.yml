@@ -44,9 +44,18 @@ jobs:
           path: dist/
           retention-days: 14
 
+  analysis:
+    name: PHPStan and Psalm (taint analysis)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: tests/analysis/run.sh
+        run: tests/analysis/run.sh
+
   integration:
     name: Integration (LimeSurvey 7.5.1 + Keycloak 26)
-    needs: static
+    needs: [static, analysis]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

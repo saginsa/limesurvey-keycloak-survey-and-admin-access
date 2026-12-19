@@ -228,7 +228,7 @@ trait AdminPanel
         $name = $person['name'] !== '' ? $person['name'] : $login;
         $uid = User::insertUser($login, createPassword(), $name, 1, $email);
         if (!is_numeric($uid)) {
-            $this->log('User not created: ' . json_encode($uid instanceof User ? $uid->getErrors() : $uid), CLogger::LEVEL_ERROR);
+            $this->log('User not created: ' . json_encode($uid->getErrors()), CLogger::LEVEL_ERROR);
             $message = $this->t('The user could not be created.');
             return null;
         }

@@ -206,7 +206,7 @@ trait Checks
             // The same note on many surveys (LimeSurvey switches "save and resume later" on by default): one line
             $problems = array();
             foreach ($this->surveyProblems($survey) as $problem) {
-                if (($problem['key'] ?? '') === 'allowsave') {
+                if ($problem['key'] === 'allowsave') {
                     $allowSave[] = (int) $sid;
                 } else {
                     $problems[] = $problem;

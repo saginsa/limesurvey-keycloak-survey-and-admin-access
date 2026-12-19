@@ -89,7 +89,7 @@ trait Provider
             curl_close($ch);
             throw new Exception('HTTP request failed: ' . $error);
         }
-        $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         curl_close($ch);
         return array($status, (string) $body);
     }
