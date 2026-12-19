@@ -190,12 +190,59 @@ The settings can be fixed in `application/config/config.php`; they then win over
 ),
 ```
 
-Keys: `issuer`, `clientId`, `clientSecret`, `scopes`, `maxAuthAge`, `allow`, `deny`, `adminLogin`,
+Keys: `issuer`, `clientId`, `clientSecret`, `clientSecretFile`, `noRedirect`, `scopes`, `maxAuthAge`, `allow`, `deny`, `adminLogin`,
 `adminAllow`, `adminDeny`, `adminCreateUsers`, `adminCreateSurveys` (conditions separated by `\n`, switches 0/1).
 A secret entered on the page is stored encrypted and never shown (see *Security* for what that protects from).
 
+**Client secret in a file** of its own, so that the database, its dumps and test copies do not carry it:
+
+```php
+'clientSecretFile' => '/etc/limesurvey/keycloak-secret',
+```
+
+The file holds only the secret; give it to the user PHP runs as (`chown root:www-data`, `chmod 640`), outside the web
+folder. A copy of the secret in the database is removed at the next saving of the plugin settings. *What to fix* tells
+when the file is missing, empty, cannot be read by PHP or can be read by everybody on the server.
+
 `'allowHttp' => true` (only here, not on the page) lets the plugin talk to a provider over plain `http://` — for a
 test setup with a local Keycloak only. Without it every address of the provider must be `https://`.
+
+## When something is in the way
+
+- **Keycloak is down.** Before sending the browser away the plugin checks that the provider answers (3 seconds at most,
+  the result is remembered for 30). If it does not, respondents see a message instead of a dead page, and in the
+  *Keycloak only* mode administrators get the usual login form.
+- **The link was opened from Word, Excel or Outlook, the sign-in page stood open for hours, cookies were cleared.** The
+  return from Keycloak then belongs to no sign-in this browser knows. A new one starts by itself, once; whoever is
+  already signed in to Keycloak does not notice. A sign-in is good for 60 minutes, up to 30 tabs at a time.
+- **Requests not to send to Keycloak** (plugin setting). Messengers and Office open a link themselves to show a preview
+  and would get the sign-in page. Requests that match a line `Header: text` get a page without anything from the survey
+  instead. `User-Agent: Mattermost-Bot` and `User-Agent: ms-office` are filled in. Such a line opens nothing; one that
+  matches ordinary browsers is refused, because people could not sign in any more.
+
+## Who changed what
+
+Every change of the plugin settings and of the plugin settings of a survey goes to the log of LimeSurvey
+(category `plugin.KeycloakSurveyAndAdminAccess`, level *warning*) and, when LimeSurvey's own **AuditLog** plugin is
+active, to its table: who, what, the old and the new value. Of the client secret only the fact that it changed.
+
+LimeSurvey does not keep the log of plugins unless told to. In `application/config/config.php`, under `components`:
+
+```php
+'log' => array(
+    'routes' => array(
+        'plugin' => array(
+            'class' => 'CFileLogRoute',
+            'levels' => 'info, warning, error',
+            'categories' => 'plugin.*',
+            'logFile' => 'plugin.log',   // in tmp/runtime; holds logins, keep it closed to the web
+        ),
+    ),
+),
+```
+
+A new *Issuer URL* is accepted only together with the client secret: otherwise somebody who may manage plugins but does
+not know the secret could have it sent to a server of their own.
 
 ## What to fix
 
@@ -227,12 +274,29 @@ Exit code 0 — the survey sends a stranger to the sign-in of this provider; 1 �
 and curl and sends no cookies. Without the script: `curl -s -o /dev/null -w '%{http_code} %{redirect_url}'
 <survey URL>` must give `302 https://<keycloak>/…/auth?response_type=code…`.
 
+LimeSurvey also switches a plugin off by itself, until somebody resets it, when it cannot be loaded (a missing file, a
+PHP error on loading): it then writes to the site administrator, so check that *Administrator email address* in the
+global settings is read by somebody.
+
+**Updating by copying files.** Do not copy over the folder in use: a request in the middle finds half of the files, and
+LimeSurvey switches the plugin off — with it goes the protection. Put the new version next to it and swap the folders:
+
+```sh
+cd upload/plugins
+mv KeycloakSurveyAndAdminAccess /root/ksa-old && mv /root/ksa-new/KeycloakSurveyAndAdminAccess .
+```
+
+(both folders on the same disk, owned by the user PHP runs as), then run the check above. *Upload & install* in
+LimeSurvey replaces the files one by one too: do it at a quiet hour and run the check afterwards.
+
 ## Security
 
 - **Tokens.** Authorization code flow with PKCE (S256), `state` and `nonce`, confidential client. The ID token
   is not checked by its signature but comes straight from the token endpoint over TLS (OpenID Connect Core
   3.1.3.7), so the plugin refuses provider addresses that are not `https://`. The issuer, audience, expiry and
   nonce are checked. After the sign-in the session gets a new id.
+- **`state`** carries, encrypted with a key made from the client secret, only where to start again. It never signs
+  anybody in: a return from Keycloak in a browser that did not start the sign-in leads to the sign-in page.
 - **Client secret.** Entered on the page, it is stored encrypted with the LimeSurvey key
   (`application/config/security.php`, on the same server); LimeSurvey uses one fixed nonce for everything it
   encrypts. So the encryption keeps the secret out of a casual look at the database or a dump without the files —
@@ -273,6 +337,20 @@ and curl and sends no cookies. Without the script: `curl -s -o /dev/null -w '%{h
   "sign in with another account"; `function=admin` for the admin button). Otherwise people get 403 right after
   signing in.
 
+## Tested with
+
+Every change goes through the integration tests and the attacks on these sets, in Docker:
+
+| LimeSurvey | PHP | Database      | Keycloak |
+|------------|-----|---------------|----------|
+| 7.5.1      | 8.1 | MySQL 8.4     | 26.6     |
+| 7.5.1      | 8.3 | MySQL 8.0     | 26.6     |
+| 7.15.0     | 8.2 | MariaDB 10.11 | 26.6     |
+| 7.15.0     | 8.5 | PostgreSQL 16 | 26.6     |
+
+The unit tests also run on every PHP from 8.1 to 8.5. Not tested: Microsoft SQL Server, LimeSurvey 6 and older,
+other OpenID Connect providers.
+
 ## Languages
 
 English and Russian, following the language of the admin or of the survey. To add a language, copy
@@ -282,18 +360,24 @@ English and Russian, following the language of the admin or of the survey. To ad
 
 - `tools/build-zip.sh` — builds the release zip (runs `tests/static.sh` first).
 - `tools/check-protected.sh` — the outside check for monitoring (*Monitoring*).
-- `tests/static.sh` — PHP syntax, config.xml, translations, no secrets.
-- `tests/integration/run.sh` — LimeSurvey 7.5.1, MySQL and Keycloak 26 in Docker: installs the zip and goes
-  through all of the above, then `tests/security/attack.py`. `KEEP=1` leaves the containers running.
+- `tests/static.sh` — PHP syntax, config.xml, translations, no secrets; unit tests (`tests/unit`): conditions, return
+  addresses, `state`, rules for requests, the secret file.
+- `tests/analysis/run.sh` — PHPStan and Psalm with taint analysis (does text from the request or the token reach SQL or
+  HTML unescaped).
+- `tests/integration/run.sh` — LimeSurvey, a database and Keycloak in Docker: installs the zip and goes through all of
+  the above, then `tests/security/attack.py`. Other versions:
+  `LS_TAG=7.15.0+261215 KSA_PHP=8.5 KSA_DB=postgres:16-alpine`. `KEEP=1` leaves the containers running.
 - `tests/security/attack.py` — attacks on the running test setup: forged and replayed `state` and `code`, login
   CSRF, session fixation, broken ID tokens from a fake provider (issuer, audience, expiry, nonce, sub, not a JWT),
   values from the token in the pages, `kc*` fields set from the address or the form, look-alike logins and
   unverified e-mails for the admin panel, sign-out from another site. PASS/FAIL per attack, exit code 1 on a FAIL.
 - `tests/security/zap.sh` — OWASP ZAP (passive and active) on the plugin's own pages of the running test setup;
   the report goes to `tests/security/zap-out/`.
-- CI (GitHub Actions, `.github/workflows/ci.yml`): every push and pull request runs `tests/static.sh` with phpcs
-  and codespell, builds the zip (downloadable from the run) and runs the integration tests. Pushing a tag `vX.Y.Z`
-  that matches `<version>` in `config.xml` also publishes the release with the zip, notes taken from `CHANGELOG.md`.
+- CI (GitHub Actions, `.github/workflows/ci.yml`): every pull request and every push to `main` runs `tests/static.sh`
+  with phpcs and codespell, linters of the scripts and workflows, the static analysis and the integration tests on every
+  set of *Tested with*; once a week they run again with fresh images. The zip is downloadable from the run.
+  Pushing a tag `vX.Y.Z` that matches `<version>` in `config.xml` also publishes the release with the zip, signed with
+  a build attestation; the notes are taken from `CHANGELOG.md`.
 
 ## License
 
@@ -307,6 +391,8 @@ GPL-3.0-or-later, see [LICENSE.txt](LICENSE.txt).
 - В опросе: Настройки опроса → Плагины → «Только вошедшие через Keycloak».
 - Кого пускать, задают списки «Кого пускать» / «Кого не пускать» по данным токена: роль, группа или папка
   Active Directory / LDAP, домен почты, логин.
+- Проверен на LimeSurvey 7.5.1 и 7.15.0, PHP 8.1–8.5, MySQL 8.0 и 8.4, MariaDB 10.11, PostgreSQL 16, Keycloak 26.6
+  (сочетания — в разделе *Tested with*); на Microsoft SQL Server не проверялся.
 - Вопросы с кодами `kcEmail`, `kcName`, `kcLogin` и др. заполняются из учётной записи, изменить их нельзя;
   телефон (`kcPhone`) только подставляется — его можно исправить; при проверке формата у вопроса номер
   подгоняется под неё (только цифры).
@@ -331,6 +417,15 @@ GPL-3.0-or-later, see [LICENSE.txt](LICENSE.txt).
   на том же сервере — это защита от взгляда в базу или дамп, а не от доступа к серверу; обезопасьте клиента
   в Keycloak (только Standard flow, точные Redirect URI, PKCE). Условия стройте на том, что человек не может
   поменять сам: роли, группы, `ldap_dn`.
+- **Keycloak не отвечает** — проверка перед отправкой (до 3 секунд, результат помнится 30): респондент видит
+  сообщение, а не мёртвую страницу, администратор в режиме «Только Keycloak» — обычную форму.
+- **Ссылку открыли из Word, Excel или Outlook, страница входа простояла открытой, стёрли cookie** — вход
+  начинается заново сам, один раз. Вход действителен 60 минут.
+- **«Какие запросы не отправлять в Keycloak»** — боты предпросмотра ссылок и Office получают страницу без данных опроса
+  вместо страницы входа. По умолчанию — `Mattermost-Bot` и `ms-office`.
+- **Кто что менял** — изменения настроек плагина и опроса пишутся в журнал LimeSurvey и, если включён плагин AuditLog,
+  в его таблицу. Журнал плагинов в LimeSurvey по умолчанию выключен: как включить — раздел *Who changed what*. Адрес провайдера (Issuer) меняется только вместе с секретом клиента.
+- **Секрет в файле** — `'clientSecretFile' => '/путь'` в config.php: секрета нет в базе и её копиях.
 - Если перед LimeSurvey стоит прокси или WAF с белым списком адресов, разрешите
   `/index.php/plugins/direct?plugin=KeycloakSurveyAndAdminAccess&function=callback` (и `logout`, `admin`),
   иначе после входа будет 403.

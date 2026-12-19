@@ -11,7 +11,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/$name" dist
 tests/static.sh   # also fails if a string is not translated
 for f in locale/*/*.po; do msgfmt --check -o "${f%.po}.mo" "$f"; done
-cp -R KeycloakSurveyAndAdminAccess.php config.xml README.md CHANGELOG.md LICENSE.txt locale "$tmp/$name/"
+cp -R KeycloakSurveyAndAdminAccess.php src config.xml README.md CHANGELOG.md LICENSE.txt locale "$tmp/$name/"
 find "$tmp/$name" -name '.DS_Store' -delete
 rm -f "dist/$name-$version.zip"
 (cd "$tmp" && COPYFILE_DISABLE=1 zip -qrX "$OLDPWD/dist/$name-$version.zip" "$name")

@@ -1,4 +1,5 @@
-# Checks every push and pull request; a tag vX.Y.Z also publishes the release with the zip.
+# Checks every push and pull request and, weekly, whether new images of PHP, the databases or Keycloak broke something;
+# a tag vX.Y.Z also publishes the release with the zip that passed the checks.
 name: CI
 
 on:
@@ -7,6 +8,8 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "37 2 * * 1"
 
 permissions:
   contents: read
@@ -15,22 +18,33 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  LS_TAG: 7.5.1+261007
-
 jobs:
   static:
     name: Static checks
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Tools (gettext, zip, phpcs, codespell)
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends gettext zip
           composer global require --no-interaction --quiet squizlabs/php_codesniffer:^3
-          echo "$(composer global config bin-dir --absolute 2>/dev/null)" >> "$GITHUB_PATH"
-          pipx install codespell
+          pipx install codespell==2.4.3
+          composer global config bin-dir --absolute 2>/dev/null >> "$GITHUB_PATH"
+      - name: Lint (scripts and workflows)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/lint"
+          echo "$RUNNER_TEMP/lint/bin" >> "$GITHUB_PATH"
+          PATH="$RUNNER_TEMP/lint/bin:$PATH"
+          pip -q install --require-hashes -r .github/lint/requirements.txt
+          shellcheck tests/*.sh tests/*/*.sh tools/*.sh
+          ruff check tests
+          actionlint
+          zizmor .github
       - name: tests/static.sh
         env:
           # Optional repository secret: words that must never get into the public code
@@ -38,29 +52,68 @@ jobs:
         run: tests/static.sh
       - name: Release zip
         run: tools/build-zip.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plugin-zip
           path: dist/
           retention-days: 14
 
-  integration:
-    name: Integration (LimeSurvey 7.5.1 + Keycloak 26)
-    needs: static
+  php:
+    name: PHP 8.1 – 8.5
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Syntax and unit tests on every PHP version of LimeSurvey 7
+        run: |
+          for version in 8.1 8.2 8.3 8.4 8.5; do
+            echo "== PHP $version"
+            docker run --rm -v "$PWD:/src:ro" -w /src "mirror.gcr.io/library/php:$version-cli" sh -ec '
+              for f in KeycloakSurveyAndAdminAccess.php src/*.php; do php -d display_errors=1 -d error_reporting=-1 -l "$f" | { ! grep -v "^No syntax errors"; }; done
+              php tests/unit/run.php'
+          done
+
+  analysis:
+    name: PHPStan and Psalm (taint analysis)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Psalm needs a newer PHP than the one of the runner
+      - name: tests/analysis/run.sh
+        run: docker run --rm -v "$PWD:/src" -w /src mirror.gcr.io/library/php:8.4-cli tests/analysis/run.sh
+
+  integration:
+    name: LimeSurvey ${{ matrix.limesurvey }}, PHP ${{ matrix.php }}, ${{ matrix.db }}
+    needs: [static, php, analysis]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      # The edges of what LimeSurvey 7 supports; the same list is in README.md, "Tested with"
+      matrix:
+        include:
+          - {limesurvey: 7.5.1+261007, php: "8.1", db: "mysql:8.4"}
+          - {limesurvey: 7.5.1+261007, php: "8.3", db: "mysql:8.0"}
+          - {limesurvey: 7.15.0+261215, php: "8.2", db: "mariadb:10.11"}
+          - {limesurvey: 7.15.0+261215, php: "8.5", db: "postgres:16-alpine"}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Tools (gettext, zip)
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends gettext zip
-      - name: LimeSurvey source (cached)
-        uses: actions/cache@v4
-        with:
-          path: tests/integration/limesurvey.tar.gz
-          key: limesurvey-${{ env.LS_TAG }}
       - name: tests/integration/run.sh
+        env:
+          LS_TAG: ${{ matrix.limesurvey }}
+          KSA_PHP: ${{ matrix.php }}
+          KSA_DB: ${{ matrix.db }}
         run: tests/integration/run.sh
 
   release:
@@ -70,19 +123,25 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      # signed statement "built by this workflow from this commit"
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v4
-      - name: Tools (gettext, zip)
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends gettext zip
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-zip
+          path: dist
       - name: Tag matches config.xml
         run: |
           version=$(sed -n 's:.*<version>\([0-9][0-9.]*\)</version>.*:\1:p' config.xml | head -1)
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME, config.xml $version"; exit 1; }
           echo "VERSION=$version" >> "$GITHUB_ENV"
-      - name: Build zip
-        run: tools/build-zip.sh
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*.zip
       - name: Notes from CHANGELOG.md
         run: |
           awk -v v="$VERSION" '$0 ~ "^## "v" " {f=1; next} /^## / {f=0} f' CHANGELOG.md > notes.md

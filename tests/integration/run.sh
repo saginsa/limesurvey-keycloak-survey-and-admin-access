@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Integration tests: LimeSurvey + MySQL in Docker, the plugin installed from the release zip
+# Integration tests: LimeSurvey, its database and Keycloak in Docker, the plugin installed from the release zip
 # through "Upload & install", scenarios in test_plugin.py.
 #   LS_TAG=7.5.1+261007   LimeSurvey tag on GitHub (default)
+#   KSA_PHP=8.3           PHP version (default)
+#   KSA_DB=mysql:8.0      database (default); also mariadb:… and postgres:…
 #   LS_TARBALL=path       use a local copy of the tag archive instead of downloading it
 #   KEEP=1                leave the containers running (http://localhost:${KSA_PORT:-8099}/index.php/admin)
 set -euo pipefail
@@ -14,17 +16,24 @@ export KSA_PORT=${KSA_PORT:-8099}
 version=$(sed -n 's:.*<version>\([0-9][0-9.]*\)</version>.*:\1:p' "$root/config.xml" | head -1)
 export KSA_ZIP="$root/dist/KeycloakSurveyAndAdminAccess-$version.zip"
 
+export KSA_PHP=${KSA_PHP:-8.3} KSA_LS_ARCHIVE="limesurvey-$LS_TAG.tar.gz"
+# the official images, from the Google mirror: Docker Hub limits anonymous downloads
+db=${KSA_DB:-mysql:8.0}
+export KSA_DB_IMAGE="mirror.gcr.io/library/$db"
+case "$db" in postgres:*) export KSA_DB_DRIVER=pgsql ;; *) export KSA_DB_DRIVER=mysql ;; esac
+echo "LimeSurvey $LS_TAG, PHP $KSA_PHP, $db"
+
 if [ -n "${LS_TARBALL:-}" ]; then
-    cp "$LS_TARBALL" "$here/limesurvey.tar.gz"
-elif [ ! -s "$here/limesurvey.tar.gz" ]; then
-    curl -fsSL -o "$here/limesurvey.tar.gz" "https://github.com/LimeSurvey/LimeSurvey/archive/refs/tags/${LS_TAG}.tar.gz"
+    cp "$LS_TARBALL" "$here/$KSA_LS_ARCHIVE"
+elif [ ! -s "$here/$KSA_LS_ARCHIVE" ]; then
+    curl -fsSL --retry 3 -o "$here/$KSA_LS_ARCHIVE" "https://github.com/LimeSurvey/LimeSurvey/archive/refs/tags/${LS_TAG}.tar.gz"
 fi
 
 cd "$here"
 compose() { docker compose -f "$here/docker-compose.yml" "$@"; }
 cleanup() {
     status=$?
-    if [ "$status" -ne 0 ]; then compose logs --tail=50 web || true; fi
+    if [ "$status" -ne 0 ]; then compose logs --tail=50 web db || true; fi
     if [ "${KEEP:-0}" != 1 ]; then compose down -v --remove-orphans >/dev/null 2>&1 || true; fi
     exit $status
 }

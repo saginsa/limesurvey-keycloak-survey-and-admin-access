@@ -466,3 +466,30 @@ msgstr "В опросах проблем нет."
 
 msgid "\"Participant may save and resume later\" is on in the protected surveys %s: a saved response is opened by its name and password, not by the account — another signed-in person who knows them sees the answers."
 msgstr "«Участник может сохранить и продолжить позже» включено в закрытых опросах %s: сохранённый ответ открывается по имени и паролю, а не по учётной записи — другой вошедший, кто их знает, увидит ответы."
+
+msgid "No client secret in the file %s (it is missing, empty, too large or cannot be read by the web server): nobody can sign in."
+msgstr "В файле %s нет секрета клиента (файла нет, он пуст, слишком большой или веб-сервер не может его прочитать): войти не сможет никто."
+
+msgid "Every user of the server can read the file with the client secret %s. Leave it readable for the web server only."
+msgstr "Файл с секретом клиента %s может прочитать любой пользователь сервера. Оставьте доступ только веб-серверу."
+
+msgid "\"Requests not to send to Keycloak\": this line is not used, it cannot be read or matches ordinary browsers: %s"
+msgstr "«Какие запросы не отправлять в Keycloak»: строка не действует, её нельзя разобрать или она подходит к обычным браузерам: %s"
+
+msgid "Requests not to send to Keycloak"
+msgstr "Какие запросы не отправлять в Keycloak"
+
+msgid "One rule per line, \"Header: text\" — the header of the request contains the text. For bots that preview links and for Word and Excel, which open a link themselves before the browser does. Instead of the sign-in page they get a page without anything from the survey; nobody gets in this way."
+msgstr "По одному правилу в строке, «Заголовок: текст» — заголовок запроса содержит этот текст. Для ботов, которые показывают превью ссылок, и для Word и Excel: они сами открывают ссылку раньше браузера. Вместо страницы входа они получают страницу, на которой нет ничего из опроса; пройти так в опрос нельзя."
+
+msgid "Read from the file %s (config.php)."
+msgstr "Читается из файла %s (config.php)."
+
+msgid "The issuer address was not changed: the client secret is set in config.php, so the address has to be set there too."
+msgstr "Адрес издателя (Issuer) не изменён: секрет клиента задан в config.php, значит, и адрес нужно задать там же."
+
+msgid "The issuer address was not changed: enter the client secret again together with the new address."
+msgstr "Адрес издателя (Issuer) не изменён: вместе с новым адресом введите заново секрет клиента."
+
+msgid "\"Requests not to send to Keycloak\" was not changed, these lines cannot be read or match ordinary browsers: %s"
+msgstr "«Какие запросы не отправлять в Keycloak» не изменено: эти строки нельзя разобрать или они подходят к обычным браузерам: %s"

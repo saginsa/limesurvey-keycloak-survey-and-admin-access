@@ -6,5 +6,10 @@
         <exclude name="Generic.Files.LineLength"/>
     </rule>
     <rule ref="Generic.Files.ByteOrderMark"/>
+    <!-- The main file loads the files of src/ and declares the class LimeSurvey looks for -->
+    <rule ref="PSR1.Files.SideEffects">
+        <exclude-pattern>*/KeycloakSurveyAndAdminAccess.php</exclude-pattern>
+    </rule>
     <file>../KeycloakSurveyAndAdminAccess.php</file>
+    <file>../src</file>
 </ruleset>
