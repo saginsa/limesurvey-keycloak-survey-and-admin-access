@@ -25,7 +25,8 @@ import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-COMPOSE = ["docker", "compose", "-f", os.path.join(HERE, "..", "integration", "docker-compose.yml")]
+sys.path.insert(0, os.path.join(HERE, "..", "integration"))
+from db import COMPOSE, columns, q, scalar, sh, sql  # noqa: E402
 ORIGIN = "http://localhost:%s" % os.environ.get("KSA_PORT", "8099")
 BASE = ORIGIN + "/index.php"
 ADMIN, PASSWORD = "admin", os.environ.get("KSA_ADMIN_PASSWORD", "Ksa-test-2026")
@@ -49,29 +50,6 @@ def check(ok, what, detail=None):
     results.append(bool(ok))
     print(("PASS  " if ok else "FAIL  ") + what + ("" if ok or detail is None else "\n      " + str(detail)[:1500]),
           flush=True)
-
-
-def sh(args, stdin=None):
-    r = subprocess.run(args, input=stdin, capture_output=True, text=True)
-    if r.returncode != 0:
-        raise RuntimeError("%s\n%s%s" % (" ".join(args), r.stdout, r.stderr))
-    return r.stdout
-
-
-def sql(query):
-    out = sh(COMPOSE + ["exec", "-T", "db", "mysql", "-ulimesurvey", "-plimesurvey", "-N", "-B",
-                        "--raw", "--default-character-set=utf8mb4", "limesurvey"], stdin=query)
-    return [[None if v == "NULL" else v for v in line.split("\t")] for line in out.splitlines()]
-
-
-def scalar(query):
-    rows = sql(query)
-    return rows[0][0] if rows else None
-
-
-def q(value):
-    """SQL string literal."""
-    return "'" + str(value).replace("\\", "\\\\").replace("'", "''") + "'"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -148,7 +126,7 @@ def make_survey(title, questions, hidden=()):
     sid = int(rpc("add_survey", KEY, 0, title, "en", "A"))
     rpc("set_survey_properties", KEY, sid, {"anonymized": "N", "datestamp": "Y"})
     gid = int(rpc("add_group", KEY, sid, "Group", ""))
-    cols = {r[0] for r in sql("SHOW COLUMNS FROM lime_questions")}
+    cols = columns("lime_questions")
     fields = {}
     for order, (code, qt) in enumerate(questions, 1):
         row = {"parent_qid": 0, "sid": sid, "gid": gid, "type": qt, "title": code, "other": "N", "mandatory": "N",
@@ -156,7 +134,7 @@ def make_survey(title, questions, hidden=()):
                "question_theme_name": "longfreetext" if qt == "T" else "shortfreetext", "same_script": 0,
                "modulename": ""}
         row = {k: v for k, v in row.items() if k in cols}
-        qid = int(scalar("INSERT INTO lime_questions (%s) VALUES (%s); SELECT LAST_INSERT_ID();" % (
+        qid = int(scalar("INSERT INTO lime_questions (%s) VALUES (%s); \nSELECT MAX(qid) FROM lime_questions;" % (
             ", ".join("`%s`" % k for k in row), ", ".join(q(v) for v in row.values()))))
         sql("INSERT INTO lime_question_l10ns (qid, question, help, language) VALUES (%d, %s, '', 'en');"
             % (qid, q("%s: question %s" % (title, code))))
@@ -264,8 +242,7 @@ PID = plugin_id()
 SAVED = sql("SELECT `key`, value FROM lime_plugin_settings WHERE plugin_id = %d AND model IS NULL" % PID)
 CLIENT_ID = json.loads(dict((r[0], r[1]) for r in SAVED)["clientId"])
 print("plugin id %d, client %s, %d global settings saved for restoring" % (PID, CLIENT_ID, len(SAVED)))
-collation = scalar("SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='limesurvey' "
-                   "AND TABLE_NAME='lime_users' AND COLUMN_NAME='users_name'")
+collation = scalar("SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_NAME='lime_users' AND COLUMN_NAME='users_name'")
 print("lime_users.users_name collation: %s" % collation)
 
 
@@ -506,7 +483,7 @@ try:
             "fullwidth": "".join(chr(ord(ch) + 0xFEE0) for ch in target),
         }
         for title, login in variants.items():
-            ok, body, _ = admin_with_evil(lambda n, login=login: good_claims(
+            ok, body, _ = admin_with_evil(lambda n, login=login, title=title: good_claims(
                 n, preferred_username=login, email="lookalike@evil.example", email_verified=False,
                 sub="evil-look-" + title))
             check(not ok, "login %r (%s) is not the LimeSurvey user %r" % (login, title, target))

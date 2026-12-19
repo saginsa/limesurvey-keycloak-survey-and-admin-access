@@ -17,14 +17,16 @@ Only the latest release gets fixes.
 
 ## What is checked
 
-On every push, in GitHub Actions:
+On every pull request and once a week, in GitHub Actions:
 
 - `tests/static.sh` — PHP_CodeSniffer, codespell and unit tests of what decides who gets in and where they land
   (conditions, return addresses, `state`, rules for requests).
 - `tests/analysis/run.sh` — PHPStan and Psalm with taint analysis.
 - `tests/integration/run.sh` — normal use and then attacks (`tests/security/attack.py`) on LimeSurvey and Keycloak in
-  Docker. A forged provider (`tests/security/evil_idp.php`) checks that foreign, expired or replayed ID tokens sign
-  nobody in.
+  Docker, with several versions of LimeSurvey and PHP and with MySQL, MariaDB and PostgreSQL. A forged provider
+  (`tests/security/evil_idp.php`) checks that foreign, expired or replayed ID tokens sign nobody in.
+- Linters of the scripts and workflows (shellcheck, ruff, actionlint, zizmor), CodeQL for the workflows, OpenSSF
+  Scorecard. Dependabot keeps the actions and linters up to date.
 
 By hand before a release: OWASP ZAP on the pages of the plugin (`tests/security/zap.sh`).
 

@@ -6,11 +6,13 @@ if (!defined('BASEPATH')) {
 return array(
     'components' => array(
         'db' => array(
-            'connectionString' => 'mysql:host=db;port=3306;dbname=limesurvey;',
+            'connectionString' => getenv('KSA_DB_DRIVER') === 'pgsql'
+                ? 'pgsql:host=db;port=5432;user=limesurvey;password=limesurvey;dbname=limesurvey;'
+                : 'mysql:host=db;port=3306;dbname=limesurvey;',
             'emulatePrepare' => true,
             'username' => 'limesurvey',
             'password' => 'limesurvey',
-            'charset' => 'utf8mb4',
+            'charset' => getenv('KSA_DB_DRIVER') === 'pgsql' ? 'utf8' : 'utf8mb4',
             'tablePrefix' => 'lime_',
         ),
         // As in a typical production setup: sessions in the database, the cookie lives for hours (outlives the browser)

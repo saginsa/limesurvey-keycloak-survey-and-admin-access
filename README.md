@@ -337,6 +337,20 @@ LimeSurvey replaces the files one by one too: do it at a quiet hour and run the 
   "sign in with another account"; `function=admin` for the admin button). Otherwise people get 403 right after
   signing in.
 
+## Tested with
+
+Every change goes through the integration tests and the attacks on these sets, in Docker:
+
+| LimeSurvey | PHP | Database      | Keycloak |
+|------------|-----|---------------|----------|
+| 7.5.1      | 8.1 | MySQL 8.4     | 26.6     |
+| 7.5.1      | 8.3 | MySQL 8.0     | 26.6     |
+| 7.15.0     | 8.2 | MariaDB 10.11 | 26.6     |
+| 7.15.0     | 8.5 | PostgreSQL 16 | 26.6     |
+
+The unit tests also run on every PHP from 8.1 to 8.5. Not tested: Microsoft SQL Server, LimeSurvey 6 and older,
+other OpenID Connect providers.
+
 ## Languages
 
 English and Russian, following the language of the admin or of the survey. To add a language, copy
@@ -350,17 +364,20 @@ English and Russian, following the language of the admin or of the survey. To ad
   addresses, `state`, rules for requests, the secret file.
 - `tests/analysis/run.sh` — PHPStan and Psalm with taint analysis (does text from the request or the token reach SQL or
   HTML unescaped).
-- `tests/integration/run.sh` — LimeSurvey 7.5.1, MySQL and Keycloak 26 in Docker: installs the zip and goes
-  through all of the above, then `tests/security/attack.py`. `KEEP=1` leaves the containers running.
+- `tests/integration/run.sh` — LimeSurvey, a database and Keycloak in Docker: installs the zip and goes through all of
+  the above, then `tests/security/attack.py`. Other versions:
+  `LS_TAG=7.15.0+261215 KSA_PHP=8.5 KSA_DB=postgres:16-alpine`. `KEEP=1` leaves the containers running.
 - `tests/security/attack.py` — attacks on the running test setup: forged and replayed `state` and `code`, login
   CSRF, session fixation, broken ID tokens from a fake provider (issuer, audience, expiry, nonce, sub, not a JWT),
   values from the token in the pages, `kc*` fields set from the address or the form, look-alike logins and
   unverified e-mails for the admin panel, sign-out from another site. PASS/FAIL per attack, exit code 1 on a FAIL.
 - `tests/security/zap.sh` — OWASP ZAP (passive and active) on the plugin's own pages of the running test setup;
   the report goes to `tests/security/zap-out/`.
-- CI (GitHub Actions, `.github/workflows/ci.yml`): every push and pull request runs `tests/static.sh` with phpcs
-  and codespell, builds the zip (downloadable from the run) and runs the integration tests. Pushing a tag `vX.Y.Z`
-  that matches `<version>` in `config.xml` also publishes the release with the zip, notes taken from `CHANGELOG.md`.
+- CI (GitHub Actions, `.github/workflows/ci.yml`): every pull request and every push to `main` runs `tests/static.sh`
+  with phpcs and codespell, linters of the scripts and workflows, the static analysis and the integration tests on every
+  set of *Tested with*; once a week they run again with fresh images. The zip is downloadable from the run.
+  Pushing a tag `vX.Y.Z` that matches `<version>` in `config.xml` also publishes the release with the zip, signed with
+  a build attestation; the notes are taken from `CHANGELOG.md`.
 
 ## License
 
@@ -374,6 +391,8 @@ GPL-3.0-or-later, see [LICENSE.txt](LICENSE.txt).
 - В опросе: Настройки опроса → Плагины → «Только вошедшие через Keycloak».
 - Кого пускать, задают списки «Кого пускать» / «Кого не пускать» по данным токена: роль, группа или папка
   Active Directory / LDAP, домен почты, логин.
+- Проверен на LimeSurvey 7.5.1 и 7.15.0, PHP 8.1–8.5, MySQL 8.0 и 8.4, MariaDB 10.11, PostgreSQL 16, Keycloak 26.6
+  (сочетания — в разделе *Tested with*); на Microsoft SQL Server не проверялся.
 - Вопросы с кодами `kcEmail`, `kcName`, `kcLogin` и др. заполняются из учётной записи, изменить их нельзя;
   телефон (`kcPhone`) только подставляется — его можно исправить; при проверке формата у вопроса номер
   подгоняется под неё (только цифры).

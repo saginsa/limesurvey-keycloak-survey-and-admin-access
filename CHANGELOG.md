@@ -28,7 +28,8 @@ Security:
 - Text from the address and the token takes one line in the log: it could start a line that looks like another entry.
 - The address to come back to may not hold tabs and line breaks (browsers drop them, `/⇥/host` is another host).
 
-Inside: the code is split into files by topic, unit tests, PHPStan and Psalm (taint analysis) in CI.
+Inside: the code is split into files by topic, unit tests, PHPStan and Psalm (taint analysis) in CI; the tests run on
+LimeSurvey 7.5.1 and 7.15.0 with MySQL, MariaDB and PostgreSQL (README, *Tested with*).
 
 ## 1.3.2 — 2026-12-13
 

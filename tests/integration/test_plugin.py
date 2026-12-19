@@ -19,9 +19,10 @@ import urllib.parse
 import urllib.request
 import uuid
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-COMPOSE = ["docker", "compose", "-f", os.path.join(HERE, "docker-compose.yml")]
+from db import COMPOSE, columns, q, scalar, sh, sql
+
 BASE = "http://localhost:%s/index.php" % os.environ.get("KSA_PORT", "8099")
+HERE = os.path.dirname(os.path.abspath(__file__))
 ZIP = os.environ["KSA_ZIP"]
 ADMIN, PASSWORD = "admin", os.environ.get("KSA_ADMIN_PASSWORD", "Ksa-test-2026")
 NAME = "KeycloakSurveyAndAdminAccess"
@@ -52,25 +53,6 @@ def check(cond, what, detail=None):
         sys.exit(1)
     passed += 1
     print("ok    " + what)
-
-
-def sh(args, stdin=None):
-    r = subprocess.run(args, input=stdin, capture_output=True, text=True)
-    if r.returncode != 0:
-        raise RuntimeError("%s\n%s%s" % (" ".join(args), r.stdout, r.stderr))
-    return r.stdout
-
-
-def sql(query):
-    """Runs SQL in the test database, returns rows as lists of strings (NULL -> None)."""
-    out = sh(COMPOSE + ["exec", "-T", "db", "mysql", "-ulimesurvey", "-plimesurvey", "-N", "-B", "limesurvey"],
-             stdin=query)
-    return [[None if v == "NULL" else v for v in line.split("\t")] for line in out.splitlines()]
-
-
-def scalar(query):
-    rows = sql(query)
-    return rows[0][0] if rows else None
 
 
 def web_sh(command):
@@ -168,7 +150,7 @@ def set_survey_setting(sid, key, value):
     pid = plugin_id()
     sql("DELETE FROM lime_plugin_settings WHERE plugin_id = %d AND model = 'Survey' AND model_id = %d AND `key` = '%s';\n"
         "INSERT INTO lime_plugin_settings (plugin_id, model, model_id, `key`, value) VALUES (%d, 'Survey', %d, '%s', '%s');"
-        % (pid, sid, key, pid, sid, key, json.dumps(value).replace("\\", "\\\\").replace("'", "''")))
+        % (pid, sid, key, pid, sid, key, json.dumps(value).replace("'", "''")))
 
 
 def set_plugin(key, value):
@@ -185,15 +167,15 @@ def make_survey(title, anonymized, qtype="T", code="Q1", more=()):
     res = rpc("set_survey_properties", KEY, sid, {"anonymized": "Y" if anonymized else "N", "datestamp": "Y"})
     check(all(v is True for v in res.values()), "%s: properties set" % title, res)
     gid = int(rpc("add_group", KEY, sid, "Group", ""))
-    cols = {r[0] for r in sql("SHOW COLUMNS FROM lime_questions")}
+    cols = columns("lime_questions")
     fields = {}
     for order, (qcode, qt) in enumerate(((code, qtype),) + tuple(more), 1):
-        q = {"parent_qid": 0, "sid": sid, "gid": gid, "type": qt, "title": qcode, "other": "N", "mandatory": "N",
+        row = {"parent_qid": 0, "sid": sid, "gid": gid, "type": qt, "title": qcode, "other": "N", "mandatory": "N",
              "encrypted": "N", "question_order": order, "scale_id": 0, "same_default": 0, "relevance": "1",
              "question_theme_name": "longfreetext" if qt == "T" else "shortfreetext", "same_script": 0, "modulename": ""}
-        q = {k: v for k, v in q.items() if k in cols}
-        qid = int(scalar("INSERT INTO lime_questions (%s) VALUES (%s); SELECT LAST_INSERT_ID();" % (
-            ", ".join("`%s`" % k for k in q), ", ".join("'%s'" % v for v in q.values()))))
+        row = {k: v for k, v in row.items() if k in cols}
+        qid = int(scalar("INSERT INTO lime_questions (%s) VALUES (%s); \nSELECT MAX(qid) FROM lime_questions;" % (
+            ", ".join("`%s`" % k for k in row), ", ".join(q(v) for v in row.values()))))
         text = "Your comment, %s?" % title if order == 1 else "Question %s" % qcode
         sql("INSERT INTO lime_question_l10ns (qid, question, help, language) VALUES (%d, '%s', '', 'en');" % (qid, text))
         fields[qcode] = "Q%d" % qid  # LimeSurvey 7: response column and form field of a simple question
@@ -230,8 +212,8 @@ def token_in(url):
 
 
 def responses(sid):
-    return sql("SELECT id, submitdate, %s FROM lime_responses_%d" % (
-        "token" if "token" in {r[0] for r in sql("SHOW COLUMNS FROM lime_responses_%d" % sid)} else "NULL", sid))
+    return sql("SELECT id, submitdate, %s FROM lime_responses_%d ORDER BY id" % (
+        "token" if "token" in columns("lime_responses_%d" % sid) else "NULL", sid))
 
 
 def no_php_errors(body):
@@ -296,9 +278,7 @@ step("Settings that are refused, and who changed what")
 
 
 def stored_setting(key):
-    """The JSON as it is stored (the mysql client doubles backslashes)."""
-    value = scalar("SELECT value FROM lime_plugin_settings WHERE plugin_id = %d AND model IS NULL AND `key` = '%s'" % (plugin_id(), key))
-    return value.replace("\\\\", "\\") if value else value
+    return scalar("SELECT value FROM lime_plugin_settings WHERE plugin_id = %d AND model IS NULL AND `key` = '%s'" % (plugin_id(), key))
 
 
 def plugin_log():
@@ -309,12 +289,10 @@ def audit_rows():
     return sql("SELECT uid, entity, entityid, action, fields, oldvalues, newvalues FROM lime_auditlog_log WHERE `action` = 'update' ORDER BY id")
 
 
-# LimeSurvey's own plugin: installed with LimeSurvey, switched off; its table appears when it is switched on
-sql("CREATE TABLE lime_auditlog_log (id int AUTO_INCREMENT PRIMARY KEY, created datetime, uid varchar(255), entity varchar(255), "
-    "entityid varchar(255), `action` varchar(255), fields text, oldvalues text, newvalues text);\n"
-    "INSERT INTO lime_plugins (name, plugin_type, active, version) SELECT 'AuditLog', 'core', 0, '1.0' FROM DUAL "
-    "WHERE NOT EXISTS (SELECT 1 FROM lime_plugins WHERE name = 'AuditLog');\n"
-    "UPDATE lime_plugins SET active = 1 WHERE name = 'AuditLog';")
+# LimeSurvey's own plugin: its table appears when it is switched on
+_, _, html, _ = admin.get("/admin/pluginmanager/sa/index")
+admin.post("/admin/pluginmanager/sa/activate", {"YII_CSRF_TOKEN": csrf(html), "pluginId": scalar("SELECT id FROM lime_plugins WHERE name = 'AuditLog'")})
+check("newvalues" in columns("lime_auditlog_log"), "AuditLog of LimeSurvey switched on")
 OTHER = "http://keycloak:18080/realms/other"
 fields.update({"YII_CSRF_TOKEN": csrf(admin.get(configure)[2]), "issuer": OTHER, "clientSecret": ""})
 _, _, body, _ = admin.post(configure, fields)
@@ -435,19 +413,19 @@ step("Sign-in required")
 alice = Browser()
 status, url, body, headers = alice.get("/%d?lang=en" % S_GATE, follow=False)
 location = headers.get("Location", "")
-q = urllib.parse.parse_qs(urllib.parse.urlparse(location).query)
+query = urllib.parse.parse_qs(urllib.parse.urlparse(location).query)
 check(status == 302 and location.startswith(ISSUER + "/protocol/openid-connect/auth"), "redirect to Keycloak", location)
-check(q.get("code_challenge_method") == ["S256"] and q.get("client_id") == ["limesurvey-respondents"]
-      and q.get("scope") == ["openid profile email phone"] and len(q.get("state", [""])[0]) >= 40,
-      "PKCE S256, client, scopes, state", q)
-check(q["redirect_uri"][0] == BASE + "/plugins/direct?plugin=KeycloakSurveyAndAdminAccess&function=callback",
-      "redirect_uri is the plugin callback", q["redirect_uri"])
+check(query.get("code_challenge_method") == ["S256"] and query.get("client_id") == ["limesurvey-respondents"]
+      and query.get("scope") == ["openid profile email phone"] and len(query.get("state", [""])[0]) >= 40,
+      "PKCE S256, client, scopes, state", query)
+check(query["redirect_uri"][0] == BASE + "/plugins/direct?plugin=KeycloakSurveyAndAdminAccess&function=callback",
+      "redirect_uri is the plugin callback", query["redirect_uri"])
 status, url, body = alice.open_survey(S_GATE, "alice", "alice-pw")
 check(status == 200 and "Your comment, gate?" in body and "token" not in url, "after sign-in: back on the survey", url)
 status, url, body, _ = submit(alice, url, body, F_GATE, "hello")
 rows = responses(S_GATE)
 check(len(rows) == 1 and rows[0][1] is not None and rows[0][2] is None, "response saved, no access code", rows)
-check(scalar("SHOW TABLES LIKE 'lime_tokens_%d'" % S_GATE) is None, "no participant table made")
+check(not columns("lime_tokens_%d" % S_GATE), "no participant table made")
 check(sql("SELECT `%s` FROM lime_responses_%d" % (F_GATE, S_GATE)) == [["hello"]], "the answer text is stored")
 status, url, body, _ = alice.get("/%d?lang=en&newtest=Y" % S_GATE)
 check(status == 200 and "Your comment, gate?" in body, "same session: no new sign-in, can answer again", url)

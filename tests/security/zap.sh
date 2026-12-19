@@ -11,8 +11,7 @@ OUT="$HERE/zap-out"
 mkdir -p "$OUT"
 SAVED="$OUT/settings.json"
 TARGET="http://stand:$PORT"
-PID=$(docker compose -f "$HERE/../integration/docker-compose.yml" exec -T db mysql -ulimesurvey -plimesurvey -N -B limesurvey \
-  -e "SELECT id FROM lime_plugins WHERE name='KeycloakSurveyAndAdminAccess'" 2>/dev/null)
+PID=$(cd "$HERE/../integration" && python3 -c "import db; print(db.scalar(\"SELECT id FROM lime_plugins WHERE name='KeycloakSurveyAndAdminAccess'\"))")
 
 python3 "$HERE/zap_session.py" prepare "$SAVED" > "$OUT/session.txt"
 SID=$(sed -n 1p "$OUT/session.txt"); ADMIN_COOKIE=$(sed -n 2p "$OUT/session.txt"); ALICE_COOKIE=$(sed -n 3p "$OUT/session.txt")

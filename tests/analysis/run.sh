@@ -20,8 +20,8 @@ tool psalm-7.45.0.phar https://github.com/vimeo/psalm/releases/download/7.45.0/p
     07c06750c32537c3da00f57f52d136326751730e24ebaed9b62589feef3b1242
 
 if [ "$(cat cache/limesurvey.tag 2>/dev/null)" != "$LS_TAG" ]; then
-    archive=../integration/limesurvey.tar.gz
-    if [ ! -s "$archive" ] || [ "$LS_TAG" != 7.5.1+261007 ]; then
+    archive=../integration/limesurvey-$LS_TAG.tar.gz
+    if [ ! -s "$archive" ]; then
         archive=cache/limesurvey.tar.gz
         curl -fsSL --retry 3 -o "$archive" "https://github.com/LimeSurvey/LimeSurvey/archive/refs/tags/${LS_TAG}.tar.gz"
     fi

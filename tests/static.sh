@@ -19,6 +19,7 @@ for f in src/*.php; do grep -qF "/$f'" KeycloakSurveyAndAdminAccess.php || bad "
 if php tests/unit/run.php; then ok "unit tests"; else bad "unit tests"; fi
 
 # 3. config.xml: well-formed, required fields, version matches CHANGELOG
+# shellcheck disable=SC2016
 if php -r '$x = simplexml_load_file("config.xml"); if (!$x) exit(1);
     foreach (["name","type","version","author","license","description"] as $f)
         if (trim((string)$x->metadata->$f) === "") { fwrite(STDERR, "missing $f\n"); exit(1); }
@@ -48,10 +49,13 @@ done
 files=$(git ls-files 2>/dev/null || find . -type f -not -path './.git/*' -not -path './dist/*')
 # FORBIDDEN_WORDS="word1|word2" — e.g. company or host names that must not get into the public code
 if [ -n "${FORBIDDEN_WORDS:-}" ]; then
+    # shellcheck disable=SC2086 # no spaces in the file names
     if grep -I -i -n -E "$FORBIDDEN_WORDS" $files; then bad "forbidden words"; else ok "no forbidden words"; fi
 fi
+# shellcheck disable=SC2086 # no spaces in the file names
 if grep -I -n -E '(BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|password *= *["'\''][^"'\'' ]+)' $files \
     | grep -v '^tests/' ; then bad "possible secrets"; else ok "no secrets"; fi
+# shellcheck disable=SC2086 # no spaces in the file names
 if grep -I -n -E '\b10\.[0-9]+\.[0-9]+\.[0-9]+\b|\b192\.168\.[0-9]+\.[0-9]+' $files | grep -v '^tests/'; then bad "private IPs"; else ok "no private IPs"; fi
 
 # 6. Coding standard of LimeSurvey core (optional locally, always in CI)
