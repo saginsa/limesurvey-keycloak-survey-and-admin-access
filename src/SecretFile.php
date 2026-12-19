@@ -31,6 +31,8 @@ final class SecretFile
     /** Every user of the server may read the file */
     public static function isPublic($path)
     {
+        // PHP remembers what it saw before: the rights may have changed since
+        clearstatcache(true, (string) $path);
         $mode = @fileperms((string) $path);
         return $mode !== false && ($mode & 0004) !== 0;
     }
