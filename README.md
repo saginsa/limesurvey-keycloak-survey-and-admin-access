@@ -274,6 +274,21 @@ Exit code 0 — the survey sends a stranger to the sign-in of this provider; 1 �
 and curl and sends no cookies. Without the script: `curl -s -o /dev/null -w '%{http_code} %{redirect_url}'
 <survey URL>` must give `302 https://<keycloak>/…/auth?response_type=code…`.
 
+LimeSurvey also switches a plugin off by itself, until somebody resets it, when it cannot be loaded (a missing file, a
+PHP error on loading): it then writes to the site administrator, so check that *Administrator email address* in the
+global settings is read by somebody.
+
+**Updating by copying files.** Do not copy over the folder in use: a request in the middle finds half of the files, and
+LimeSurvey switches the plugin off — with it goes the protection. Put the new version next to it and swap the folders:
+
+```sh
+cd upload/plugins
+mv KeycloakSurveyAndAdminAccess /root/ksa-old && mv /root/ksa-new/KeycloakSurveyAndAdminAccess .
+```
+
+(both folders on the same disk, owned by the user PHP runs as), then run the check above. *Upload & install* in
+LimeSurvey replaces the files one by one too: do it at a quiet hour and run the check afterwards.
+
 ## Security
 
 - **Tokens.** Authorization code flow with PKCE (S256), `state` and `nonce`, confidential client. The ID token
