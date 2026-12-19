@@ -1,0 +1,31 @@
+# Security
+
+This plugin decides who gets into surveys and into the LimeSurvey admin panel, so security reports are welcome and
+taken seriously.
+
+## Reporting a vulnerability
+
+Please report privately through GitHub:
+[Report a vulnerability](https://github.com/saginsa/limesurvey-keycloak-survey-and-admin-access/security/advisories/new).
+Do not open a public issue for it.
+
+Say which version of the plugin and of LimeSurvey you use and how to reproduce.
+
+## Supported versions
+
+Only the latest release gets fixes.
+
+## What is checked
+
+On every push, in GitHub Actions:
+
+- `tests/static.sh` — PHP_CodeSniffer, codespell and unit tests of what decides who gets in and where they land
+  (conditions, return addresses, `state`, rules for requests).
+- `tests/analysis/run.sh` — PHPStan and Psalm with taint analysis.
+- `tests/integration/run.sh` — normal use and then attacks (`tests/security/attack.py`) on LimeSurvey and Keycloak in
+  Docker. A forged provider (`tests/security/evil_idp.php`) checks that foreign, expired or replayed ID tokens sign
+  nobody in.
+
+By hand before a release: OWASP ZAP on the pages of the plugin (`tests/security/zap.sh`).
+
+What the plugin protects from and what it does not: *Security* in the [README](README.md).

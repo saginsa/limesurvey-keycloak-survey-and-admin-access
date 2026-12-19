@@ -94,6 +94,18 @@ trait Checks
         $add = function ($level, $text) use (&$problems) {
             $problems[] = array('level' => $level, 'text' => $text);
         };
+        $fixed = $this->fixedConfig();
+        if (isset($fixed['clientSecretFile'])) {
+            if ($this->secretFileProblem !== '') {
+                $add('error', sprintf($this->t('No client secret in the file %s (it is missing, empty, too large or cannot be read by the web server): nobody can sign in.'), $fixed['clientSecretFile']));
+            } elseif (SecretFile::isPublic($fixed['clientSecretFile'])) {
+                $add('warning', sprintf($this->t('Every user of the server can read the file with the client secret %s. Leave it readable for the web server only.'), $fixed['clientSecretFile']));
+            }
+        }
+        list(, $headerErrors) = HeaderRules::parse($this->conf('noRedirect'));
+        foreach ($headerErrors as $line) {
+            $add('warning', sprintf($this->t('"Requests not to send to Keycloak": this line is not used, it cannot be read or matches ordinary browsers: %s'), $line));
+        }
         if (!$this->isConfigured()) {
             $add('error', $this->t('The provider is not configured: protected surveys show an error.'));
         } elseif (!$this->secureUrl($this->conf('issuer'))) {

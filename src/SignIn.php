@@ -15,10 +15,10 @@ trait SignIn
     /** Remembers the sign-in in progress and sends the browser to the provider; throws when the provider is not usable */
     private function redirectToProvider(array $item, $silent = false)
     {
-        $provider = $this->provider();
-        $state = $this->randomString(32);
-        $verifier = $this->randomString(64);
-        $nonce = $this->randomString(32);
+        $provider = $this->liveProvider();
+        $state = State::create($this->conf('clientSecret'), $item['sid'], $item['return'], !empty($item['again']), time());
+        $verifier = Text::random(64);
+        $nonce = Text::random(32);
         $pending = $_SESSION[self::SESSION_KEY]['pending'] ?? array();
         $now = time();
         $pending = array_filter($pending, function ($item) use ($now) {
@@ -34,7 +34,7 @@ trait SignIn
             'scope' => $this->scopes(),
             'state' => $state,
             'nonce' => $nonce,
-            'code_challenge' => $this->base64url(hash('sha256', $verifier, true)),
+            'code_challenge' => Text::base64url(hash('sha256', $verifier, true)),
             'code_challenge_method' => 'S256',
             'ui_locales' => App()->language,
         );
@@ -68,24 +68,23 @@ trait SignIn
     private function callback()
     {
         $request = App()->request;
-        $state = (string) $request->getQuery('state', '');
+        $state = $this->scalarText($request->getQuery('state', ''));
         $pending = $_SESSION[self::SESSION_KEY]['pending'][$state] ?? null;
         unset($_SESSION[self::SESSION_KEY]['pending'][$state]);
-        if ($state === '' || !$pending || time() - (int) $pending['time'] > self::STATE_TTL) {
-            $this->plainPage(400, $this->t('The sign-in has expired or was started in another browser. Open the survey link again.'));
+        if ($state === '' || !$pending || time() - (int) $pending['time'] > self::STATE_TTL || $this->loginPageExpired()) {
+            $this->startAgain($state);
         }
         if (!empty($pending['admin'])) {
             $this->adminCallback($pending);
         }
         $sid = (int) $pending['sid'];
         $return = (string) $pending['return'];
-        // Only a path on this site: browsers read /\host and //host as another host
-        if ($return === '' || $return[0] !== '/' || substr($return, 0, 2) === '//' || strpos($return, '\\') !== false) {
+        if (!ReturnPath::isSafe($return)) {
             $return = App()->createUrl('survey/index', array('sid' => $sid));
         }
         $silent = !empty($pending['silent']);
         $previous = $_SESSION[self::SESSION_KEY]['identity'] ?? null;
-        $error = (string) $request->getQuery('error', '');
+        $error = $this->scalarText($request->getQuery('error', ''));
         if ($error !== '' && $silent) {
             // Not signed in at the provider any more (login_required): sign in again with the form
             $this->log(sprintf('Survey %d: sign-in of "%s" ended at the provider (%s)', $sid, $previous['username'] ?? '', $error), CLogger::LEVEL_INFO);
@@ -105,7 +104,7 @@ trait SignIn
             // Somebody else now: what the previous person started is not theirs
             $this->forgetPerson();
         }
-        $alive = $this->randomString(32);
+        $alive = Text::random(32);
         $identity['alive'] = hash('sha256', $alive);
         $identity['checked'] = time();
         $this->setAliveCookie($alive, 0);
@@ -117,6 +116,45 @@ trait SignIn
             $this->log('Session id not regenerated: ' . $e->getMessage(), CLogger::LEVEL_WARNING);
         }
         App()->getController()->redirect($return);
+    }
+
+    /** Keycloak: the sign-in page stood open for too long */
+    private function loginPageExpired()
+    {
+        $request = App()->request;
+        return $request->getQuery('error') === 'temporarily_unavailable'
+            && $request->getQuery('error_description') === 'authentication_expired';
+    }
+
+    /**
+     * A callback that belongs to no sign-in of this browser session: the link was opened by Word or Excel, which follows
+     * it to the sign-in page and gives that page to the browser; the page stood open for too long; cookies were
+     * cleared. The code is not used, a new sign-in starts, once: in most cases the person is already signed in at
+     * the provider and lands in the survey. Never returns.
+     */
+    private function startAgain($state)
+    {
+        $note = State::read($this->conf('clientSecret'), $state, time());
+        $error = $this->scalarText(App()->request->getQuery('error', ''));
+        if ($note && !$note['again'] && ($error === '' || $this->loginPageExpired())) {
+            $sid = $note['sid'];
+            $this->log(sprintf('%s: sign-in not known in this browser session, started again', $sid ? 'Survey ' . $sid : 'Admin sign-in'), CLogger::LEVEL_INFO);
+            if ($sid === 0) {
+                $this->startAdminLogin(true);
+            }
+            $return = ReturnPath::isSafe($note['return']) ? $note['return'] : App()->createUrl('survey/index', array('sid' => $sid));
+            if ($this->surveyMode($sid) === self::MODE_OFF) {
+                App()->getController()->redirect($return);
+            }
+            try {
+                $this->redirectToProvider(array('sid' => $sid, 'return' => $return, 'again' => true));
+            } catch (Exception $e) {
+                $this->log('Sign-in not started: ' . $e->getMessage(), CLogger::LEVEL_ERROR);
+                $_SESSION[self::SESSION_KEY]['errors'][$sid] = 'unavailable';
+                App()->getController()->redirect($return);
+            }
+        }
+        $this->plainPage(400, $this->t('The sign-in has expired or was started in another browser. Open the survey link again.'));
     }
 
     /** Forgets the person and ends the provider session, then opens the survey again */
@@ -155,13 +193,13 @@ trait SignIn
     private function signIn(array $pending, $what)
     {
         $request = App()->request;
-        $error = (string) $request->getQuery('error', '');
+        $error = $this->scalarText($request->getQuery('error', ''));
         if ($error !== '') {
-            $this->log(sprintf('%s: provider returned %s: %s', $what, $error, (string) $request->getQuery('error_description', '')), CLogger::LEVEL_WARNING);
+            $this->log(sprintf('%s: provider returned %s: %s', $what, $error, $this->scalarText($request->getQuery('error_description', ''))), CLogger::LEVEL_WARNING);
             return $error === 'access_denied' ? 'cancelled' : 'failed';
         }
         try {
-            $claims = $this->exchangeCode((string) $request->getQuery('code', ''), $pending);
+            $claims = $this->exchangeCode($this->scalarText($request->getQuery('code', '')), $pending);
             return array('identity' => $this->identityFromClaims($claims), 'idToken' => $claims['idToken']);
         } catch (Exception $e) {
             $this->log(sprintf('%s: sign-in failed: %s', $what, $e->getMessage()), CLogger::LEVEL_ERROR);
@@ -279,8 +317,9 @@ trait SignIn
     {
         http_response_code($status);
         header('Content-Type: text/html; charset=UTF-8');
+        header('Cache-Control: no-store');
         echo '<!DOCTYPE html><html lang="' . CHtml::encode(App()->language) . '"><head><meta charset="utf-8">'
-            . '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' . $this->t('Sign-in', 'html') . '</title></head>'
+            . '<meta name="robots" content="noindex"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' . $this->t('Sign-in', 'html') . '</title></head>'
             . '<body style="font-family:sans-serif;max-width:40em;margin:3em auto;padding:0 1em"><p>' . CHtml::encode($message) . '</p></body></html>';
         App()->end();
     }

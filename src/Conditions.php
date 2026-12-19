@@ -35,7 +35,7 @@ final class Conditions
     {
         $allowed = $emptyAllows && !$allow;
         foreach ($allow as $rule) {
-            if (self::matches($claims, $rule)) {
+            if (self::matches($claims, $rule, false)) {
                 $allowed = true;
                 break;
             }
@@ -44,19 +44,25 @@ final class Conditions
             return false;
         }
         foreach ($deny as $rule) {
-            if (self::matches($claims, $rule)) {
+            if (self::matches($claims, $rule, true)) {
                 return false;
             }
         }
         return true;
     }
 
-    private static function matches(array $claims, array $rule)
+    /** $onError: the answer when the comparison itself fails (text that is not UTF-8, limits of PCRE) */
+    private static function matches(array $claims, array $rule, $onError)
     {
         $found = self::claim($claims, $rule['claim']);
-        $regex = '/^' . str_replace('\*', '.*', preg_quote($rule['pattern'], '/')) . '$/iu';
+        // s: * covers line breaks too, D: $ is the very end; otherwise a line break in a name slips past "Deny"
+        $regex = '/^' . str_replace('\*', '.*', preg_quote($rule['pattern'], '/')) . '$/iusD';
         foreach (is_array($found) ? $found : array($found) as $value) {
-            if (is_scalar($value) && preg_match($regex, (string) $value)) {
+            if (!is_scalar($value)) {
+                continue;
+            }
+            $result = @preg_match($regex, (string) $value);
+            if ($result === 1 || ($result === false && $onError)) {
                 return true;
             }
         }

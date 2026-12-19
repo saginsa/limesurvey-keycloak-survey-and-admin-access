@@ -3,6 +3,7 @@
 namespace KeycloakSurveyAndAdminAccess;
 
 use CHtml;
+use CLogger;
 use Exception;
 
 /**
@@ -25,6 +26,9 @@ trait SettingsPage
         $settings['scopesHelp']['content'] = $this->renderScopesHelp();
         $settings['maxAuthAge']['label'] = $this->t('Sign in again after, hours');
         $settings['maxAuthAge']['help'] = $this->t('The sign-in ends when the browser is closed or the person signs out of the provider (checked when a survey is started), and not later than this.');
+        $settings['noRedirect']['label'] = $this->t('Requests not to send to Keycloak');
+        $settings['noRedirect']['help'] = $this->t('One rule per line, "Header: text" — the header of the request contains the text. For bots that preview links and for Word and Excel, which open a link themselves before the browser does. Instead of the sign-in page they get a page without anything from the survey; nobody gets in this way.');
+        $settings['noRedirect']['htmlOptions'] = $this->rulesBox(3, 'User-Agent: ms-office');
         $settings['accessHeader']['content'] = '<h2 class="h5 mt-3 mb-1">' . $this->t('Who may take protected surveys', 'html') . '</h2>'
             . '<div class="form-text mb-2">' . $this->t('Defaults for every survey that requires the sign-in. A survey can set its own "Allow" list (it replaces this one) and add to "Deny".', 'html') . '</div>';
         $settings['allow']['label'] = $this->t('Allow');
@@ -76,7 +80,9 @@ trait SettingsPage
             ? $this->t('Not set.')
             : $this->t('Set. Leave empty to keep it.');
         if (isset($fixed['clientSecret'])) {
-            $settings['clientSecret']['help'] .= ' ' . $this->t('Set in config.php.');
+            $settings['clientSecret']['help'] .= ' ' . (isset($fixed['clientSecretFile'])
+                ? sprintf($this->t('Read from the file %s (config.php).'), $fixed['clientSecretFile'])
+                : $this->t('Set in config.php.'));
         }
         foreach (array_keys($fixed) as $key) {
             if ($key !== 'clientSecret' && isset($settings[$key])) {
@@ -98,7 +104,10 @@ trait SettingsPage
                 unset($settings[$key]);
             }
         }
-        $settings = array_diff_key($settings, $this->fixedConfig());
+        // LimeSurvey passes null for what the form did not send: not a reason to clear a setting
+        $settings = array_filter(array_diff_key($settings, $this->fixedConfig()), function ($value) {
+            return $value !== null;
+        });
         if (array_key_exists('clientSecret', $settings) && trim((string) $settings['clientSecret']) === '') {
             unset($settings['clientSecret']);
         }
@@ -120,8 +129,50 @@ trait SettingsPage
                 $settings[$key] = (int) $settings[$key] ? 1 : 0;
             }
         }
+        $settings = $this->refuseIssuer($this->refuseHeaderRules($settings));
+        $fixed = $this->fixedConfig();
+        if (isset($fixed['clientSecret']) && (string) $this->get('clientSecret', null, null, '') !== '') {
+            // The secret lives in config.php or in its file now: no copy in the database
+            $settings['clientSecret'] = '';
+        }
+        $old = array();
+        foreach (array_keys($settings) as $key) {
+            $old[$key] = $this->get($key, null, null, $this->settings[$key]['default'] ?? '');
+        }
         parent::saveSettings($settings);
         $this->confCache = array();
+        $this->auditChanges(0, $old, $settings);
+    }
+
+    /**
+     * Another provider gets the client secret at the next sign-in. So whoever may open this page but does not know the
+     * secret must not be able to send it to an address of their own.
+     */
+    private function refuseIssuer(array $settings)
+    {
+        if (!isset($settings['issuer']) || $settings['issuer'] === $this->conf('issuer') || $this->conf('clientSecret') === '' || isset($settings['clientSecret'])) {
+            return $settings;
+        }
+        unset($settings['issuer']);
+        $message = isset($this->fixedConfig()['clientSecret'])
+            ? $this->t('The issuer address was not changed: the client secret is set in config.php, so the address has to be set there too.')
+            : $this->t('The issuer address was not changed: enter the client secret again together with the new address.');
+        App()->setFlashMessage(CHtml::encode($message), 'error');
+        $this->log(sprintf('Change of the issuer without the client secret refused, user %d', (int) App()->user->getId()), CLogger::LEVEL_WARNING);
+        return $settings;
+    }
+
+    private function refuseHeaderRules(array $settings)
+    {
+        if (!isset($settings['noRedirect'])) {
+            return $settings;
+        }
+        list(, $errors) = HeaderRules::parse($settings['noRedirect']);
+        if ($errors) {
+            unset($settings['noRedirect']);
+            App()->setFlashMessage(CHtml::encode(sprintf($this->t('"Requests not to send to Keycloak" was not changed, these lines cannot be read or match ordinary browsers: %s'), implode(' / ', $errors))), 'error');
+        }
+        return $settings;
     }
 
     /** Redirect URI and whether the provider answers (what is wrong with the settings — in "What to fix") */

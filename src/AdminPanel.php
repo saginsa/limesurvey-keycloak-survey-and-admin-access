@@ -35,6 +35,9 @@ trait AdminPanel
         if ($this->adminMode() !== self::ADMIN_ONLY || App()->request->getIsPostRequest() || App()->request->getIsAjaxRequest()) {
             return false;
         }
+        if ($this->isNotForProvider()) {
+            return false;
+        }
         $session =& $_SESSION[self::SESSION_KEY];
         if ((string) App()->request->getQuery('direct', '') === '1') {
             $session['direct'] = time();
@@ -80,14 +83,15 @@ trait AdminPanel
         );
     }
 
-    private function startAdminLogin()
+    /** $again: the second attempt after a callback that nobody waits for */
+    private function startAdminLogin($again = false)
     {
         $login = App()->createUrl('admin/authentication/sa/login');
         if (!$this->adminEnabled()) {
             App()->getController()->redirect($login);
         }
         try {
-            $this->redirectToProvider(array('admin' => true, 'sid' => 0, 'return' => $login));
+            $this->redirectToProvider(array('admin' => true, 'sid' => 0, 'return' => $login, 'again' => $again));
         } catch (Exception $e) {
             $this->log('Admin sign-in not started: ' . $e->getMessage(), CLogger::LEVEL_ERROR);
             $this->adminFail($this->errorText('unavailable'));

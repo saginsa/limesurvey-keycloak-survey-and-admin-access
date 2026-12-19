@@ -171,6 +171,13 @@ def set_survey_setting(sid, key, value):
         % (pid, sid, key, pid, sid, key, json.dumps(value).replace("\\", "\\\\").replace("'", "''")))
 
 
+def set_plugin(key, value):
+    pid = plugin_id()
+    sql("DELETE FROM lime_plugin_settings WHERE plugin_id = %d AND model IS NULL AND `key` = '%s';\n"
+        "INSERT INTO lime_plugin_settings (plugin_id, model, model_id, `key`, value) VALUES (%d, NULL, NULL, '%s', '%s');"
+        % (pid, key, pid, key, json.dumps(value)))
+
+
 def make_survey(title, anonymized, qtype="T", code="Q1", more=()):
     """One group, one optional free text question (and more (code, type) questions); all on one page.
     Returns (sid, form field of the first question[, {code: form field} of the others])."""
@@ -281,8 +288,59 @@ check(scalar("SELECT value FROM lime_plugin_settings WHERE plugin_id = %d AND mo
 check(scalar("SELECT value FROM lime_plugin_settings WHERE plugin_id = %d AND model IS NULL AND `key` = 'issuer'"
              % plugin_id()).endswith('test"'), "trailing slash of the issuer removed")
 status, _, body, _ = admin.get(configure)
+check("User-Agent: ms-office" in body, "requests not to send to Keycloak: the usual rules are filled in")
 check('id="ksa-checks"' in body and "What to fix" in body and no_php_errors(body), "plugin page starts with What to fix")
 check("the protected surveys open to everybody" in body, "What to fix: note that a switched off plugin opens the surveys")
+
+step("Settings that are refused, and who changed what")
+
+
+def stored_setting(key):
+    """The JSON as it is stored (the mysql client doubles backslashes)."""
+    value = scalar("SELECT value FROM lime_plugin_settings WHERE plugin_id = %d AND model IS NULL AND `key` = '%s'" % (plugin_id(), key))
+    return value.replace("\\\\", "\\") if value else value
+
+
+def plugin_log():
+    return web_sh("cat tmp/runtime/plugin.log 2>/dev/null || true")
+
+
+def audit_rows():
+    return sql("SELECT uid, entity, entityid, action, fields, oldvalues, newvalues FROM lime_auditlog_log WHERE `action` = 'update' ORDER BY id")
+
+
+# LimeSurvey's own plugin: installed with LimeSurvey, switched off; its table appears when it is switched on
+sql("CREATE TABLE lime_auditlog_log (id int AUTO_INCREMENT PRIMARY KEY, created datetime, uid varchar(255), entity varchar(255), "
+    "entityid varchar(255), `action` varchar(255), fields text, oldvalues text, newvalues text);\n"
+    "INSERT INTO lime_plugins (name, plugin_type, active, version) SELECT 'AuditLog', 'core', 0, '1.0' FROM DUAL "
+    "WHERE NOT EXISTS (SELECT 1 FROM lime_plugins WHERE name = 'AuditLog');\n"
+    "UPDATE lime_plugins SET active = 1 WHERE name = 'AuditLog';")
+OTHER = "http://keycloak:18080/realms/other"
+fields.update({"YII_CSRF_TOKEN": csrf(admin.get(configure)[2]), "issuer": OTHER, "clientSecret": ""})
+_, _, body, _ = admin.post(configure, fields)
+check(json.loads(stored_setting("issuer")) == ISSUER, "another provider without the client secret: refused", stored_setting("issuer"))
+check("enter the client secret again" in body, "and the page says why")
+fields.update({"YII_CSRF_TOKEN": csrf(admin.get(configure)[2]), "issuer": ""})
+admin.post(configure, fields)
+check(json.loads(stored_setting("issuer")) == ISSUER, "clearing the address first does not help either")
+fields.update({"YII_CSRF_TOKEN": csrf(admin.get(configure)[2]), "issuer": OTHER, "clientSecret": "test-client-secret"})
+admin.post(configure, fields)
+check(json.loads(stored_setting("issuer")) == OTHER, "with the secret the address changes")
+fields.update({"YII_CSRF_TOKEN": csrf(admin.get(configure)[2]), "issuer": ISSUER})
+admin.post(configure, fields)
+fields["clientSecret"] = ""
+check(json.loads(stored_setting("issuer")) == ISSUER, "and back")
+_, _, body, _ = admin.post(configure, dict(fields, YII_CSRF_TOKEN=csrf(admin.get(configure)[2]), noRedirect="User-Agent: Mozilla"))
+check("match ordinary browsers: User-Agent: Mozilla" in body, "a rule that matches every browser is refused", re.findall("not changed.{80}", body))
+check("Mozilla" not in (stored_setting("noRedirect") or ""), "and not saved")
+rows = audit_rows()
+check(rows and rows[-1][0] == "1" and rows[-1][1] == "plugin " + NAME and "issuer" in rows[-1][4], "AuditLog: who changed the issuer", rows[-1:])
+log = plugin_log()
+check('Plugin settings changed by user 1 "admin"' in log and 'issuer: "%s" -> "%s"' % (ISSUER, OTHER) in log, "log: who changed what", log[-600:])
+check("test-client-secret" not in log and "test-client-secret" not in str(rows), "the secret itself is in neither")
+before = len(audit_rows())
+admin.post(configure, dict(fields, YII_CSRF_TOKEN=csrf(admin.get(configure)[2])))
+check(len(audit_rows()) == before, "saving without changes writes nothing")
 
 step("Surveys")
 sql("DELETE FROM lime_settings_global WHERE stg_name = 'RPCInterface';\n"
@@ -296,6 +354,7 @@ S_NOT, F_NOT = make_survey("notalice", True)
 S_BAD, F_BAD = make_survey("badrule", True)
 KC = (("kcName", "S"), ("kcLogin", "S"), ("kcMiddle", "S"), ("kcPhone", "S"), ("kcemail", "S"), ("kcFamily", "T"), ("kcGiven", "S"))
 S_KC, F_KC, KCF = make_survey("fields", True, "T", "Q1", KC)
+S_SET, _ = make_survey("settings", True)
 S_COPY, F_COPY = make_survey("copy", False, "S", "kcEmail")  # like a copy of a protected survey: sign-in not set
 sql("INSERT INTO lime_question_attributes (qid, attribute, value, language) VALUES (%s, 'hidden', '1', '');" % KCF["kcGiven"][1:])
 for sid in (S_GATE, S_ROLE, S_DN, S_NOT, S_BAD, S_KC):
@@ -320,6 +379,19 @@ check("How to write the conditions" in body and "Allowed (this survey): ldap_dn 
 check("Nothing about the person is stored" in body, "no kc* questions: nothing stored")
 status, _, body, _ = admin.get("/surveyAdministration/rendersidemenulink/subaction/plugins/surveyid/%d" % S_BAD)
 check("Condition not understood, so nobody gets in: roles contain survey-takers" in body, "a broken condition is shown")
+
+_, _, html, _ = admin.get("/surveyAdministration/rendersidemenulink/subaction/plugins/surveyid/%d" % S_SET)
+prefix = "plugin[%s]" % NAME
+before = len(audit_rows())
+admin.post("/admin/database/index/updatesurveylocalesettings", {
+    "YII_CSRF_TOKEN": csrf(html), "sid": str(S_SET), "surveyid": str(S_SET), "action": "updatesurveylocalesettings", "language": "en",
+    prefix + "[mode]": "1", prefix + "[allow]": "", prefix + "[deny]": "preferred_username = nobody\r\n# second line"})
+check(sql("SELECT value FROM lime_plugin_settings WHERE model = 'Survey' AND model_id = %d AND `key` = 'mode'" % S_SET) == [["1"]],
+      "survey settings saved from the page")
+rows = audit_rows()
+check(len(rows) == before + 1 and rows[-1][1:5] == ["survey", str(S_SET), "update", "mode,deny"], "AuditLog: survey settings changed", rows[-1:])
+check('Settings of survey %d changed by user 1 "admin": mode: "0" -> "1"; deny: "" -> "preferred_username = nobody # second line"' % S_SET
+      in plugin_log(), "log: the same, in one line")
 
 step("What to fix: surveys")
 status, _, body, _ = admin.get(configure)
@@ -392,6 +464,105 @@ check(r.returncode == 1, "another provider expected: exit 1", r.stdout + r.stder
 step("Callback with an unknown state")
 status, _, body, _ = Browser().get("/plugins/direct?plugin=KeycloakSurveyAndAdminAccess&function=callback&state=x&code=y")
 check(status == 400 and "expired" in body, "400 with a message", status)
+
+step("A callback without its browser session: the sign-in starts again, once")
+REFUSED = "expired or was started in another browser"
+
+
+def sent_to_keycloak(browser, path, headers=None):
+    status, _, _, h = browser.get(path, headers=headers, follow=False)
+    return h.get("Location", "") or ""
+
+
+def back_from_keycloak(url, state):
+    """The callback address as Keycloak would give it, with a code nobody can use."""
+    return "/plugins/direct?plugin=%s&function=callback&%s" % (NAME, urllib.parse.urlencode({"state": state, "code": url}))
+
+
+office = Browser()  # Word follows the link itself and hands the sign-in page over to the browser
+location = sent_to_keycloak(office, "/%d?lang=en&newtest=Y" % S_GATE)
+person = Browser()
+_, url, body, _ = person.get(location)
+status, url, body, _ = person.keycloak_login(body, "alice", "alice-pw")
+check(status == 200 and "Your comment, gate?" in body and url.startswith(BASE) and "newtest=Y" in url,
+      "sign-in page opened in another program: the person still lands in the survey", (status, url))
+state = urllib.parse.parse_qs(urllib.parse.urlparse(sent_to_keycloak(Browser(), "/%d?lang=en" % S_GATE)).query)["state"][0]
+stranger = Browser()
+again = sent_to_keycloak(stranger, back_from_keycloak("x", state))
+check(again.startswith(ISSUER + "/protocol/openid-connect/auth"), "first time: a new sign-in", again)
+state2 = urllib.parse.parse_qs(urllib.parse.urlparse(again).query)["state"][0]
+status, _, body, _ = Browser().get(back_from_keycloak("x", state2))
+check(status == 400 and REFUSED in body, "second time (no cookies at all): a message, no loop", status)
+expired = "/plugins/direct?plugin=%s&function=callback&%s" % (NAME, urllib.parse.urlencode({
+    "state": state, "error": "temporarily_unavailable", "error_description": "authentication_expired"}))
+check(sent_to_keycloak(Browser(), expired).startswith(ISSUER), "the sign-in page of Keycloak expired: a new sign-in")
+status, _, body, _ = Browser().get(expired.replace("authentication_expired", "other"))
+check(status == 400, "another error of the provider: a message", status)
+
+step("Requests not to send to Keycloak")
+for agent in ("Mozilla/4.0 (compatible; ms-office; MSOffice 16)", "mattermost-bot/1.1"):
+    status, url, body, _ = Browser().get("/%d?lang=en" % S_GATE, headers={"User-Agent": agent})
+    check(status == 200 and url.startswith(BASE) and "Sign in to take this survey" in body and "gate" not in body.split("<body")[1]
+          and "noindex" in body, "%s: a page without anything from the survey" % agent, body[:400])
+
+step("Keycloak is down")
+sh(COMPOSE + ["stop", "-t", "1", "keycloak"])
+try:
+    status, url, body, _ = Browser().get("/%d?lang=en" % S_GATE)  # checked a moment ago: may still count as up
+except Exception:
+    pass
+try:
+    time.sleep(36)  # ALIVE_TTL 30 s + jumps of the clock; the metadata stays in the cache for an hour
+    started = time.time()
+    status, url, body, _ = Browser().get("/%d?lang=en" % S_GATE)
+    check(url.startswith(BASE) and "not available" in body and "Your comment, gate?" not in body and no_php_errors(body),
+          "survey: a message, not a dead address", url)
+    check(time.time() - started < 12, "and quickly", time.time() - started)
+    started = time.time()
+    Browser().get("/%d?lang=en" % S_GATE)
+    check(time.time() - started < 3, "the next person does not wait for the check", time.time() - started)
+    status, url, body, _ = Browser().get("/%d?lang=en" % S_OPEN)
+    check("Your comment, open?" in body, "surveys without the sign-in work")
+    set_plugin("adminLogin", 2)
+    status, url, body, _ = Browser().get("/admin/authentication/sa/login")
+    check(url.startswith(BASE) and 'name="password"' in body and "not available" in body, "admin panel, Keycloak only: the usual form", url)
+finally:
+    set_plugin("adminLogin", 0)
+    sh(COMPOSE + ["start", "keycloak"])
+    for _ in range(90):
+        try:
+            urllib.request.urlopen(ISSUER + "/.well-known/openid-configuration", timeout=5)
+            break
+        except Exception:
+            time.sleep(2)
+time.sleep(36)
+check(sent_to_keycloak(Browser(), "/%d?lang=en" % S_GATE).startswith(ISSUER), "Keycloak is back: surveys send there again")
+
+step("Client secret in a file")
+web_sh("umask 077; printf 'test-client-secret\\n' > /tmp/ksa.secret")
+web_sh("sed -i \"s#'allowHttp' => true#'allowHttp' => true, 'clientSecretFile' => '/tmp/ksa.secret'#\" application/config/config.php")
+time.sleep(5)
+try:
+    status, _, body, _ = admin.get(configure)
+    check("Read from the file /tmp/ksa.secret" in body and "No client secret in the file" not in body, "page says where the secret is",
+          re.findall("secret.{60}", body)[:5])
+    admin.post(configure, dict(fields, YII_CSRF_TOKEN=csrf(body)))
+    check(stored_setting("clientSecret") in ('""', None), "the copy in the database is removed", "a value is stored")
+    status, url, body = Browser().open_survey(S_GATE, "alice", "alice-pw")
+    check("Your comment, gate?" in body, "sign-in with the secret from the file", url)
+    web_sh("chmod 644 /tmp/ksa.secret")
+    check("Every user of the server can read" in admin.get(configure)[2], "What to fix: the file is readable by everybody")
+    web_sh("rm /tmp/ksa.secret")
+    status, _, body, _ = admin.get(configure)
+    check("No client secret in the file /tmp/ksa.secret" in body, "What to fix: no file")
+    status, url, body, _ = Browser().get("/%d?lang=en" % S_GATE)
+    check("not available" in body and "Your comment, gate?" not in body, "no file: nobody gets in, no old secret", url)
+finally:
+    web_sh("sed -i \"s#, 'clientSecretFile' => '/tmp/ksa.secret'##\" application/config/config.php")
+    time.sleep(5)
+fields["clientSecret"] = "test-client-secret"
+admin.post(configure, dict(fields, YII_CSRF_TOKEN=csrf(admin.get(configure)[2])))
+fields["clientSecret"] = ""
 
 step("Fields from Keycloak: kc* question codes")
 def kc_input(body, code):

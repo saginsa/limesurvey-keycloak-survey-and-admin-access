@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.4.0 — 2026-12-19
+
+After the update nothing has to be set up; the settings keep their meaning.
+
+- **Keycloak is down.** Before the browser is sent to the provider the plugin checks that it answers (3 seconds, the
+  result is remembered for 30). Respondents see a message and, with *Keycloak only*, administrators get the usual
+  form. Before, the provider's addresses stayed in the cache for an hour and people landed on a dead page.
+- **"The sign-in has expired".** A sign-in stays valid for 60 minutes instead of 15, up to 30 tabs instead of 10. When
+  it is not known any more — the link was opened from Word, Excel or Outlook, the page stood open too long, cookies
+  were cleared — a new sign-in starts by itself, once. The address to come back to travels in `state`, encrypted.
+- **Requests not to send to Keycloak** (new setting): link preview bots, Word and Excel get a page without
+  anything from the survey instead of the sign-in page. `Mattermost-Bot` and `ms-office` are filled in; a rule that
+  matches ordinary browsers is refused.
+- **Who changed what.** A change of the plugin settings or of the plugin settings of a survey is written to the log and,
+  when the AuditLog plugin is active, to its table: user, old and new value (of the secret only that it changed).
+  LimeSurvey keeps the log of plugins only when told to (README, *Who changed what*).
+- **Client secret in a file**: `'clientSecretFile' => '/path'` in config.php. The copy in the database is removed at the
+  next saving.
+
+Security:
+
+- A *Deny* line did not match a value with a line break inside (`CN=a⏎OU=Bots,…` passed `*OU=Bots*`). A value that
+  cannot be compared at all now counts as denied.
+- Changing the issuer address asks for the client secret again: an administrator who may manage plugins but does not
+  know the secret could send it to a server of their own.
+- Text from the address and the token takes one line in the log: it could start a line that looks like another entry.
+- The address to come back to may not hold tabs and line breaks (browsers drop them, `/⇥/host` is another host).
+
+Inside: the code is split into files by topic, unit tests, PHPStan and Psalm (taint analysis) in CI.
+
 ## 1.3.2 — 2026-12-13
 
 Security review with attacks on the test setup (`tests/security/attack.py`, 55 attacks) and OWASP ZAP.

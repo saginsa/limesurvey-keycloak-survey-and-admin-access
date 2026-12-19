@@ -63,7 +63,7 @@ fi
 
 # 7. Spelling, with the LimeSurvey core settings (optional locally, always in CI)
 if command -v codespell >/dev/null; then
-    if codespell --builtin clear,rare --ignore-words-list requestor --check-filenames "${code[@]}" README.md CHANGELOG.md config.xml tests; then
+    if codespell --builtin clear,rare --ignore-words-list requestor --check-filenames --skip "*/analysis/cache,*/zap-out,*.tar.gz" "${code[@]}" README.md SECURITY.md CHANGELOG.md config.xml tests; then
         ok "codespell"; else bad "codespell"; fi
 else
     echo "skip  codespell (not installed)"

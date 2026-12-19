@@ -79,7 +79,7 @@ trait SurveyAccess
             );
         } elseif ($otherAccount) {
             if (empty($_SESSION[self::SESSION_KEY]['logoutToken'])) {
-                $_SESSION[self::SESSION_KEY]['logoutToken'] = $this->randomString(16);
+                $_SESSION[self::SESSION_KEY]['logoutToken'] = Text::random(16);
             }
             $link = array(
                 'url' => CHtml::encode(App()->createUrl('plugins/direct', array(
@@ -145,6 +145,10 @@ trait SurveyAccess
     /** Redirects to the provider, remembering where to come back; $silent: prompt=none */
     private function startLogin($sid, $silent = false)
     {
+        if ($this->isNotForProvider()) {
+            // Nothing from the survey: the header is only the word of the client
+            $this->plainPage(200, $this->t('Sign in to take this survey.'));
+        }
         $request = App()->request;
         $return = $request->getIsPostRequest()
             ? App()->createUrl('survey/index', array('sid' => $sid, 'lang' => App()->language))
@@ -155,6 +159,13 @@ trait SurveyAccess
             $this->log('Sign-in not started: ' . $e->getMessage(), CLogger::LEVEL_ERROR);
             $this->deny($sid, true, $this->errorText('unavailable'), true);
         }
+    }
+
+    /** A link preview bot, Word or Excel checking a link: the sign-in page is of no use to them */
+    private function isNotForProvider()
+    {
+        list($rules) = HeaderRules::parse($this->conf('noRedirect'));
+        return HeaderRules::match($rules, $_SERVER) !== null;
     }
 
     /** The signed-in person, or null when there is none or the sign-in is too old */

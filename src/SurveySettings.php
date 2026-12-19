@@ -64,15 +64,24 @@ trait SurveySettings
         if (!is_array($settings) || !$sid) {
             return;
         }
-        if (array_key_exists('mode', $settings)) {
-            $this->set('mode', (int) $settings['mode'] ? self::MODE_ON : self::MODE_OFF, 'Survey', $sid);
-            unset($this->modeCache[$sid], $this->keycloakFields[$sid]);
+        $new = array();
+        if (isset($settings['mode'])) {
+            $new['mode'] = (int) $settings['mode'] ? self::MODE_ON : self::MODE_OFF;
         }
         foreach (array('allow', 'deny') as $key) {
-            if (array_key_exists($key, $settings)) {
-                $this->set($key, trim(str_replace("\r", '', (string) $settings[$key])), 'Survey', $sid);
+            if (isset($settings[$key])) {
+                $new[$key] = trim(str_replace("\r", '', (string) $settings[$key]));
             }
         }
+        $old = array('mode' => $this->surveyMode($sid));
+        foreach (array('allow', 'deny') as $key) {
+            $old[$key] = $this->get($key, 'Survey', $sid, '');
+        }
+        foreach ($new as $key => $value) {
+            $this->set($key, $value, 'Survey', $sid);
+        }
+        unset($this->modeCache[$sid], $this->keycloakFields[$sid]);
+        $this->auditChanges($sid, $old, $new);
     }
 
     /** What the survey does now: who gets in and what is stored; then what to fix */

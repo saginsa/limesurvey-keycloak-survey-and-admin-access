@@ -17,5 +17,4 @@ parameters:
             identifiers: [function.impossibleType, booleanAnd.alwaysFalse, nullCoalesce.offset]
             paths:
                 - ../../src/Provider.php
-                - ../../KeycloakSurveyAndAdminAccess.php
             reportUnmatched: false

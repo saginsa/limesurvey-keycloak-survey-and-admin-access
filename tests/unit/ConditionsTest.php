@@ -47,3 +47,12 @@ $rule = function ($line) {
 check('empty Allow, surveys: everybody', true, Conditions::pass($claims, array(), array(), true));
 check('empty Allow, admin panel: nobody', false, Conditions::pass($claims, array(), array(), false));
 check('Deny wins over Allow', false, Conditions::pass($claims, $rule('groups = /All'), $rule('preferred_username = alice'), true));
+
+$person = function ($dn) {
+    return array('id' => array('ldap_dn' => $dn), 'access' => array());
+};
+check('Deny: a line break in the value does not help', false, Conditions::pass($person("CN=a\nOU=Bots,DC=x"), array(), $rule('ldap_dn = *OU=Bots,*'), true));
+check('Deny: a line break at the end does not help', false, Conditions::pass($person("CN=bot\n"), array(), $rule('ldap_dn = cn=bot*'), true));
+check('Allow: a line break at the end is not the same value', false, Conditions::pass($person("CN=boss\n"), $rule('ldap_dn = CN=boss'), array(), false));
+check('Deny: a value that cannot be compared counts as denied', false, Conditions::pass($person("CN=\xFF"), array(), $rule('ldap_dn = CN=bot'), true));
+check('Allow: a value that cannot be compared does not let in', false, Conditions::pass($person("CN=\xFF"), $rule('ldap_dn = *'), array(), false));

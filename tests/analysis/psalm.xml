@@ -16,8 +16,6 @@
     <issueHandlers>
         <!-- An attribute of newer PHP; LimeSurvey 7 runs on older versions too -->
         <MissingOverrideAttribute errorLevel="suppress"/>
-        <!-- LimeSurvey describes getConfig() as returning a string; for an array in config.php it returns the array -->
-        <NoValue><errorLevel type="suppress"><file name="../../KeycloakSurveyAndAdminAccess.php"/></errorLevel></NoValue>
         <!-- deny() gets here only on survey pages, where the controller is SurveyController -->
         <UndefinedMagicMethod><errorLevel type="suppress"><file name="../../src/SurveyAccess.php"/></errorLevel></UndefinedMagicMethod>
         <!-- The address of the provider is set by an administrator who may manage plugins; https only, no redirects -->

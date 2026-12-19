@@ -1,14 +1,23 @@
 <?php
 
+use KeycloakSurveyAndAdminAccess\SecretFile;
+use KeycloakSurveyAndAdminAccess\Text;
+
 require_once __DIR__ . '/src/AdminPanel.php';
+require_once __DIR__ . '/src/Audit.php';
 require_once __DIR__ . '/src/Checks.php';
 require_once __DIR__ . '/src/Conditions.php';
+require_once __DIR__ . '/src/HeaderRules.php';
 require_once __DIR__ . '/src/KeycloakFields.php';
 require_once __DIR__ . '/src/Provider.php';
+require_once __DIR__ . '/src/ReturnPath.php';
+require_once __DIR__ . '/src/SecretFile.php';
 require_once __DIR__ . '/src/SettingsPage.php';
 require_once __DIR__ . '/src/SignIn.php';
+require_once __DIR__ . '/src/State.php';
 require_once __DIR__ . '/src/SurveyAccess.php';
 require_once __DIR__ . '/src/SurveySettings.php';
+require_once __DIR__ . '/src/Text.php';
 
 /**
  * KeycloakSurveyAndAdminAccess — sign-in with Keycloak (or another OpenID Connect provider) for LimeSurvey:
@@ -46,12 +55,13 @@ require_once __DIR__ . '/src/SurveySettings.php';
  *   'KeycloakSurveyAndAdminAccess' => array(
  *       'issuer' => 'https://keycloak.example.org/realms/example',
  *       'clientId' => 'limesurvey',
- *       'clientSecret' => '...',
+ *       'clientSecret' => '...',   // or 'clientSecretFile' => '/path/outside/the/web/root'
  *   ),
  */
 class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginBase
 {
     use \KeycloakSurveyAndAdminAccess\AdminPanel;
+    use \KeycloakSurveyAndAdminAccess\Audit;
     use \KeycloakSurveyAndAdminAccess\Checks;
     use \KeycloakSurveyAndAdminAccess\KeycloakFields;
     use \KeycloakSurveyAndAdminAccess\Provider;
@@ -75,12 +85,15 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
 
     /** Key in $_SESSION */
     private const SESSION_KEY = 'KeycloakSurveyAndAdminAccess';
-    /** Seconds a sign-in started from a survey stays valid */
-    private const STATE_TTL = 900;
+    /** Seconds a sign-in started from a survey stays valid (after that it starts again by itself, once) */
+    private const STATE_TTL = 3600;
     /** Sign-ins in progress kept per PHP session (several tabs) */
-    private const MAX_PENDING = 10;
+    private const MAX_PENDING = 30;
     /** Seconds the provider metadata is cached */
     private const DISCOVERY_TTL = 3600;
+    /** Seconds for the check before the browser is sent to the provider, and how long its result is remembered */
+    private const ALIVE_TIMEOUT = 3;
+    private const ALIVE_TTL = 30;
     /** Allowed clock difference with the provider, seconds */
     private const LEEWAY = 120;
     /** Browser-session cookie: gone after the browser is closed, then the sign-in is checked again */
@@ -122,7 +135,7 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
 
     /** Settings that can be fixed in config.php */
     private const CONFIG_KEYS = array(
-        'issuer', 'clientId', 'clientSecret', 'scopes', 'maxAuthAge', 'allow', 'deny',
+        'issuer', 'clientId', 'clientSecret', 'clientSecretFile', 'scopes', 'maxAuthAge', 'noRedirect', 'allow', 'deny',
         'adminLogin', 'adminAllow', 'adminDeny', 'adminCreateUsers', 'adminCreateSurveys',
     );
 
@@ -136,6 +149,7 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         'scopes' => array('type' => 'string', 'default' => 'openid profile email'),
         'scopesHelp' => array('type' => 'info', 'content' => ''),
         'maxAuthAge' => array('type' => 'int', 'htmlOptions' => array('min' => 1), 'default' => 12),
+        'noRedirect' => array('type' => 'text', 'default' => \KeycloakSurveyAndAdminAccess\HeaderRules::DEFAULTS),
         'accessHeader' => array('type' => 'info', 'content' => ''),
         'allow' => array('type' => 'text', 'default' => ''),
         'deny' => array('type' => 'text', 'default' => ''),
@@ -159,6 +173,12 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
 
     /** @var array<string, string> settings read in this request: LimeSurvey reads each one from the database */
     private $confCache = array();
+
+    /** @var array<string, mixed>|null settings fixed in config.php */
+    private $fixedCache = null;
+
+    /** @var string what is wrong with the file of the secret, see SecretFile */
+    private $secretFileProblem = '';
 
     /** @var array<int, int> survey id => mode, read in this request */
     private $modeCache = array();
@@ -191,10 +211,23 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         return $this->confCache[$key];
     }
 
+    /** Settings fixed in config.php; the secret from its file is already in 'clientSecret' */
     private function fixedConfig()
     {
-        $config = App()->getConfig(get_class($this));
-        return is_array($config) ? array_intersect_key($config, array_flip(self::CONFIG_KEYS)) : array();
+        if ($this->fixedCache === null) {
+            /** @var mixed $config LimeSurvey says string, but returns what config.php holds */
+            $config = App()->getConfig(get_class($this));
+            $fixed = is_array($config) ? array_intersect_key($config, array_flip(self::CONFIG_KEYS)) : array();
+            if (isset($fixed['clientSecretFile'])) {
+                // The file counts even when it cannot be read: a typo must not bring an old saved secret back
+                list($fixed['clientSecret'], $this->secretFileProblem) = SecretFile::read($fixed['clientSecretFile']);
+                if ($this->secretFileProblem !== '') {
+                    $this->log(sprintf('No client secret in the file %s (%s)', $fixed['clientSecretFile'], $this->secretFileProblem), CLogger::LEVEL_ERROR);
+                }
+            }
+            $this->fixedCache = $fixed;
+        }
+        return $this->fixedCache;
     }
 
     private function surveyMode($sid)
@@ -207,14 +240,10 @@ class KeycloakSurveyAndAdminAccess extends \LimeSurvey\PluginManager\AuthPluginB
         return $this->modeCache[$sid];
     }
 
-    private function randomString($bytes)
+    /** @inheritdoc Names, addresses and answers of the provider go to the log: never more than one line */
+    public function log($message, $level = CLogger::LEVEL_TRACE)
     {
-        return $this->base64url(random_bytes($bytes));
-    }
-
-    private function base64url($data)
-    {
-        return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+        parent::log(Text::oneLine($message), $level);
     }
 
     /** Translation; plain text unless an escape mode is given */
