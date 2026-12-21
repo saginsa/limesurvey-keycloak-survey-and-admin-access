@@ -4,7 +4,7 @@
         <name>KeycloakSurveyAndAdminAccess</name>
         <type>plugin</type>
         <creationDate>2026-11-30</creationDate>
-        <lastUpdate>2026-12-19</lastUpdate>
+        <lastUpdate>2026-12-21</lastUpdate>
         <author>saginsa</author>
         <authorUrl>https://github.com/saginsa</authorUrl>
         <supportUrl>https://github.com/saginsa/limesurvey-keycloak-survey-and-admin-access/issues</supportUrl>

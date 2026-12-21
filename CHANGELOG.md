@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.4.0 — 2026-12-19
+## 1.4.0 — 2026-12-21
 
 After the update nothing has to be set up; the settings keep their meaning.
 
