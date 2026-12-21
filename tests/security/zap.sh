@@ -1,6 +1,7 @@
 #!/bin/sh
 # OWASP ZAP scan (passive + active) of the plugin's pages on the stand of tests/integration (KEEP=1 run.sh first).
-#   tests/security/zap.sh        -> report in tests/security/zap-out/zap-report.{md,html}
+#   tests/security/zap.sh        -> report in tests/security/zap-out/zap-report.{md,html,json}; exit code 1 on a new
+#                                 High or Medium alert (zap_check.py knows the explained ones)
 # Scanned: plugins/direct (callback, logout, admin), one protected survey with alice signed in, the plugin
 # settings page with an admin session. The active scan posts junk into the settings form: the plugin settings
 # are saved before and put back after. Stand only, never against a real LimeSurvey.
@@ -9,6 +10,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 PORT=${KSA_PORT:-8099}
 OUT="$HERE/zap-out"
 mkdir -p "$OUT"
+chmod 777 "$OUT"   # ZAP in the container is another user
+rm -f "$OUT"/zap-report.*
 SAVED="$OUT/settings.json"
 TARGET="http://stand:$PORT"
 PID=$(cd "$HERE/../integration" && python3 -c "import db; print(db.scalar(\"SELECT id FROM lime_plugins WHERE name='KeycloakSurveyAndAdminAccess'\"))")
@@ -25,4 +28,4 @@ docker run --rm -v "$OUT":/zap/wrk:rw --add-host stand:host-gateway \
   || echo "zap finished with code $?"
 rm -f "$OUT/plan.yaml"   # holds the session cookies
 python3 "$HERE/zap_session.py" restore "$SAVED"
-ls -la "$OUT"
+python3 "$HERE/zap_check.py" "$OUT/zap-report.json"

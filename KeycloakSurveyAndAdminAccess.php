@@ -3,21 +3,70 @@
 use KeycloakSurveyAndAdminAccess\SecretFile;
 use KeycloakSurveyAndAdminAccess\Text;
 
-require_once __DIR__ . '/src/AdminPanel.php';
-require_once __DIR__ . '/src/Audit.php';
-require_once __DIR__ . '/src/Checks.php';
-require_once __DIR__ . '/src/Conditions.php';
-require_once __DIR__ . '/src/HeaderRules.php';
-require_once __DIR__ . '/src/KeycloakFields.php';
-require_once __DIR__ . '/src/Provider.php';
-require_once __DIR__ . '/src/ReturnPath.php';
-require_once __DIR__ . '/src/SecretFile.php';
-require_once __DIR__ . '/src/SettingsPage.php';
-require_once __DIR__ . '/src/SignIn.php';
-require_once __DIR__ . '/src/State.php';
-require_once __DIR__ . '/src/SurveyAccess.php';
-require_once __DIR__ . '/src/SurveySettings.php';
-require_once __DIR__ . '/src/Text.php';
+// While the plugin is being updated the files arrive one after another. LimeSurvey switches a plugin off for good when
+// it does not load, and the protected surveys would open to everybody. So a request that finds some of the files
+// missing or half-written waits for the rest and is then sent again, now to the new version.
+(static function () {
+    $load = static function () {
+        $names = array(
+            'AdminPanel', 'Audit', 'Checks', 'Conditions', 'HeaderRules', 'KeycloakFields', 'Provider', 'ReturnPath',
+            'SecretFile', 'SettingsPage', 'SignIn', 'State', 'SurveyAccess', 'SurveySettings', 'Text',
+        );
+        foreach ($names as $name) {
+            $type = 'KeycloakSurveyAndAdminAccess\\' . $name;
+            if (class_exists($type, false) || trait_exists($type, false)) {
+                continue;
+            }
+            $file = __DIR__ . '/src/' . $name . '.php';
+            try {
+                $found = @include $file;
+            } catch (\ParseError $e) {
+                $found = false;
+            }
+            if (!$found || !(class_exists($type, false) || trait_exists($type, false))) {
+                // OPcache may hold an empty file: it would show it to this request until its end
+                if (function_exists('opcache_invalidate')) {
+                    @opcache_invalidate($file, true);
+                }
+                return $name;
+            }
+        }
+        return null;
+    };
+    $missing = $load();
+    if ($missing === null) {
+        return;
+    }
+    for ($until = microtime(true) + 10.0; $missing !== null && microtime(true) < $until; $missing = $load()) {
+        usleep(200000);
+    }
+    clearstatcache();
+    $changed = @filectime(__FILE__);
+    if ($missing !== null && $changed !== false && $changed < time() - 120) {
+        // Not an update: the file is really lost. LimeSurvey switches the plugin off and writes to its administrator
+        throw new \RuntimeException("src/$missing.php is missing or damaged, install the plugin again");
+    }
+    // LimeSurvey takes the end of a request during the loading for a failure of the plugin
+    foreach (debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT) as $frame) {
+        if (($frame['object'] ?? null) instanceof \LimeSurvey\PluginManager\PluginManager) {
+            $frame['object']->shutdownObject->disable();
+        }
+    }
+    if (PHP_SAPI === 'cli') {
+        fwrite(STDERR, "KeycloakSurveyAndAdminAccess is being updated, try again\n");
+        exit(1);
+    }
+    header('Cache-Control: no-store');
+    if ($missing === null) {
+        // 307: the browser repeats the same request, the answers it was sending included. One slash: an address on this site
+        /** @psalm-suppress TaintedRedirect */
+        header('Location: /' . ltrim($_SERVER['REQUEST_URI'] ?? '', '/\\'), true, 307);
+    } else {
+        header('Retry-After: 10', true, 503);
+        echo 'The site is being updated. Please reload the page in a minute.';
+    }
+    exit;
+})();
 
 /**
  * KeycloakSurveyAndAdminAccess — sign-in with Keycloak (or another OpenID Connect provider) for LimeSurvey:

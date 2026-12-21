@@ -16,6 +16,8 @@ After the update nothing has to be set up; the settings keep their meaning.
 - **Who changed what.** A change of the plugin settings or of the plugin settings of a survey is written to the log and,
   when the AuditLog plugin is active, to its table: user, old and new value (of the secret only that it changed).
   LimeSurvey keeps the log of plugins only when told to (README, *Who changed what*).
+- **Updates.** A request that comes while the files of the plugin are being replaced waits for them and is repeated.
+  LimeSurvey used to switch off a plugin that does not load, and the protected surveys opened to everybody.
 - **Client secret in a file**: `'clientSecretFile' => '/path'` in config.php. The copy in the database is removed at the
   next saving.
 

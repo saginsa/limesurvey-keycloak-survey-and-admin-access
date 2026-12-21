@@ -12,8 +12,8 @@ code=(KeycloakSurveyAndAdminAccess.php src/*.php)
 lint=0
 for f in "${code[@]}" tests/unit/*.php; do php -l "$f" >/dev/null || lint=1; done
 if [ "$lint" = 0 ]; then ok "php -l"; else bad "php -l"; fi
-# Every file of src/ is loaded by the plugin (a forgotten require_once is a fatal error on some page later)
-for f in src/*.php; do grep -qF "/$f'" KeycloakSurveyAndAdminAccess.php || bad "$f is not loaded"; done
+# Every file of src/ is loaded by the plugin (a name forgotten in the list there is a fatal error on some page later)
+for f in src/*.php; do grep -q "'$(basename "$f" .php)'" KeycloakSurveyAndAdminAccess.php || bad "$f is not loaded"; done
 
 # 2. Unit tests: what decides who gets in and where they land; no LimeSurvey needed
 if php tests/unit/run.php; then ok "unit tests"; else bad "unit tests"; fi

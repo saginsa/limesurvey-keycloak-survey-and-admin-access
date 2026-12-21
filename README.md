@@ -278,16 +278,19 @@ LimeSurvey also switches a plugin off by itself, until somebody resets it, when 
 PHP error on loading): it then writes to the site administrator, so check that *Administrator email address* in the
 global settings is read by somebody.
 
-**Updating by copying files.** Do not copy over the folder in use: a request in the middle finds half of the files, and
-LimeSurvey switches the plugin off — with it goes the protection. Put the new version next to it and swap the folders:
+**Updating by copying files.** Do not copy over the folder in use, put the new version next to it and swap the folders:
 
 ```sh
 cd upload/plugins
 mv KeycloakSurveyAndAdminAccess /root/ksa-old && mv /root/ksa-new/KeycloakSurveyAndAdminAccess .
 ```
 
-(both folders on the same disk, owned by the user PHP runs as), then run the check above. *Upload & install* in
-LimeSurvey replaces the files one by one too: do it at a quiet hour and run the check afterwards.
+(both folders on the same disk, owned by the user PHP runs as), then run the check above.
+
+*Upload & install* in LimeSurvey deletes the folder and copies the files one by one. A request that comes meanwhile and
+finds the plugin without some of its files waits for them (up to 10 seconds) and is then repeated; it does not get the
+survey, and LimeSurvey does not switch the plugin off. But while the folder itself is missing (some milliseconds)
+LimeSurvey works as if there were no plugin: update at a quiet hour and run the check afterwards.
 
 ## Security
 
@@ -367,15 +370,17 @@ English and Russian, following the language of the admin or of the survey. To ad
 - `tests/integration/run.sh` — LimeSurvey, a database and Keycloak in Docker: installs the zip and goes through all of
   the above, then `tests/security/attack.py`. Other versions:
   `LS_TAG=7.15.0+261215 KSA_PHP=8.5 KSA_DB=postgres:16-alpine`. `KEEP=1` leaves the containers running.
+- `tests/integration/test_update.py` — updates from the previous release with visitors on a protected survey, files that
+  are missing or half-written (part of `run.sh`).
 - `tests/security/attack.py` — attacks on the running test setup: forged and replayed `state` and `code`, login
   CSRF, session fixation, broken ID tokens from a fake provider (issuer, audience, expiry, nonce, sub, not a JWT),
   values from the token in the pages, `kc*` fields set from the address or the form, look-alike logins and
   unverified e-mails for the admin panel, sign-out from another site. PASS/FAIL per attack, exit code 1 on a FAIL.
 - `tests/security/zap.sh` — OWASP ZAP (passive and active) on the plugin's own pages of the running test setup;
-  the report goes to `tests/security/zap-out/`.
+  the report goes to `tests/security/zap-out/`. Fails on a High or Medium alert that `zap_check.py` does not explain.
 - CI (GitHub Actions, `.github/workflows/ci.yml`): every pull request and every push to `main` runs `tests/static.sh`
-  with phpcs and codespell, linters of the scripts and workflows, the static analysis and the integration tests on every
-  set of *Tested with*; once a week they run again with fresh images. The zip is downloadable from the run.
+  with phpcs and codespell, linters of the scripts and workflows, the static analysis, the integration tests on every
+  set of *Tested with* and the ZAP scan; once a week they run again with fresh images. The zip is downloadable from the run.
   Pushing a tag `vX.Y.Z` that matches `<version>` in `config.xml` also publishes the release with the zip, signed with
   a build attestation; the notes are taken from `CHANGELOG.md`.
 

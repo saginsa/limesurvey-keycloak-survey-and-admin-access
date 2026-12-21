@@ -29,6 +29,12 @@ elif [ ! -s "$here/$KSA_LS_ARCHIVE" ]; then
     curl -fsSL --retry 3 -o "$here/$KSA_LS_ARCHIVE" "https://github.com/LimeSurvey/LimeSurvey/archive/refs/tags/${LS_TAG}.tar.gz"
 fi
 
+# the previous release, to update from
+old=1.3.2
+export KSA_OLD_ZIP="$here/plugin-$old.zip"
+[ -s "$KSA_OLD_ZIP" ] || curl -fsSL --retry 3 -o "$KSA_OLD_ZIP" \
+    "https://github.com/saginsa/limesurvey-keycloak-survey-and-admin-access/releases/download/v$old/KeycloakSurveyAndAdminAccess-$old.zip"
+
 cd "$here"
 compose() { docker compose -f "$here/docker-compose.yml" "$@"; }
 cleanup() {
@@ -44,3 +50,4 @@ compose up -d --build --wait
 compose exec -T -u www-data web php application/commands/console.php install admin "${KSA_ADMIN_PASSWORD:-Ksa-test-2026}" Admin admin@example.com
 python3 "$here/test_plugin.py"
 python3 "$here/../security/attack.py"
+python3 "$here/test_update.py"
