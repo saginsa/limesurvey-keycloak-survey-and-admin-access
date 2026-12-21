@@ -379,8 +379,8 @@ English and Russian, following the language of the admin or of the survey. To ad
 - `tests/security/zap.sh` — OWASP ZAP (passive and active) on the plugin's own pages of the running test setup;
   the report goes to `tests/security/zap-out/`. Fails on a High or Medium alert that `zap_check.py` does not explain.
 - CI (GitHub Actions, `.github/workflows/ci.yml`): every pull request and every push to `main` runs `tests/static.sh`
-  with phpcs and codespell, linters of the scripts and workflows, the static analysis, the integration tests on every
-  set of *Tested with* and the ZAP scan; once a week they run again with fresh images. The zip is downloadable from the run.
+  with phpcs and codespell, linters of the scripts and workflows, the static analysis and the integration tests on every
+  set of *Tested with*; before a release and once a week the ZAP scan too. The zip is downloadable from the run.
   Pushing a tag `vX.Y.Z` that matches `<version>` in `config.xml` also publishes the release with the zip, signed with
   a build attestation; the notes are taken from `CHANGELOG.md`.
 

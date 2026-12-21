@@ -27,7 +27,7 @@ On every pull request and once a week, in GitHub Actions:
   (`tests/security/evil_idp.php`) checks that foreign, expired or replayed ID tokens sign nobody in.
 - Linters of the scripts and workflows (shellcheck, ruff, actionlint, zizmor), CodeQL for the workflows, OpenSSF
   Scorecard. Dependabot keeps the actions and linters up to date.
-- `tests/security/zap.sh` — OWASP ZAP on the pages of the plugin; every High or Medium alert must be explained in
-  `zap_check.py`.
+- `tests/security/zap.sh` — OWASP ZAP on the pages of the plugin, before every release and once a week; every High or
+  Medium alert must be explained in `zap_check.py`.
 
 What the plugin protects from and what it does not: *Security* in the [README](README.md).
