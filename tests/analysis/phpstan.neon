@@ -1,0 +1,20 @@
+parameters:
+    level: 5
+    paths:
+        - ../../KeycloakSurveyAndAdminAccess.php
+        - ../../src
+    scanDirectories:
+        - cache/limesurvey/vendor/yiisoft/yii/framework
+        - cache/limesurvey/application/libraries/PluginManager
+        - cache/limesurvey/application/models
+        - cache/limesurvey/application/controllers
+        - cache/limesurvey/application/core
+        - cache/limesurvey/application/helpers
+    tmpDir: cache/phpstan
+    ignoreErrors:
+        # LimeSurvey describes getConfig() as returning a string; for an array in config.php it returns the array
+        -
+            identifiers: [function.impossibleType, booleanAnd.alwaysFalse, nullCoalesce.offset]
+            paths:
+                - ../../src/Provider.php
+            reportUnmatched: false

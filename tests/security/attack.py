@@ -11,6 +11,7 @@ Two providers are used:
    nonce from the redirect and comes back to the callback itself.
 The plugin settings are restored at the end.
 """
+import base64
 import html as htmllib
 import http.cookiejar
 import json
@@ -24,7 +25,8 @@ import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-COMPOSE = ["docker", "compose", "-f", os.path.join(HERE, "..", "integration", "docker-compose.yml")]
+sys.path.insert(0, os.path.join(HERE, "..", "integration"))
+from db import COMPOSE, columns, q, scalar, sh, sql  # noqa: E402
 ORIGIN = "http://localhost:%s" % os.environ.get("KSA_PORT", "8099")
 BASE = ORIGIN + "/index.php"
 ADMIN, PASSWORD = "admin", os.environ.get("KSA_ADMIN_PASSWORD", "Ksa-test-2026")
@@ -48,29 +50,6 @@ def check(ok, what, detail=None):
     results.append(bool(ok))
     print(("PASS  " if ok else "FAIL  ") + what + ("" if ok or detail is None else "\n      " + str(detail)[:1500]),
           flush=True)
-
-
-def sh(args, stdin=None):
-    r = subprocess.run(args, input=stdin, capture_output=True, text=True)
-    if r.returncode != 0:
-        raise RuntimeError("%s\n%s%s" % (" ".join(args), r.stdout, r.stderr))
-    return r.stdout
-
-
-def sql(query):
-    out = sh(COMPOSE + ["exec", "-T", "db", "mysql", "-ulimesurvey", "-plimesurvey", "-N", "-B",
-                        "--raw", "--default-character-set=utf8mb4", "limesurvey"], stdin=query)
-    return [[None if v == "NULL" else v for v in line.split("\t")] for line in out.splitlines()]
-
-
-def scalar(query):
-    rows = sql(query)
-    return rows[0][0] if rows else None
-
-
-def q(value):
-    """SQL string literal."""
-    return "'" + str(value).replace("\\", "\\\\").replace("'", "''") + "'"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -147,7 +126,7 @@ def make_survey(title, questions, hidden=()):
     sid = int(rpc("add_survey", KEY, 0, title, "en", "A"))
     rpc("set_survey_properties", KEY, sid, {"anonymized": "N", "datestamp": "Y"})
     gid = int(rpc("add_group", KEY, sid, "Group", ""))
-    cols = {r[0] for r in sql("SHOW COLUMNS FROM lime_questions")}
+    cols = columns("lime_questions")
     fields = {}
     for order, (code, qt) in enumerate(questions, 1):
         row = {"parent_qid": 0, "sid": sid, "gid": gid, "type": qt, "title": code, "other": "N", "mandatory": "N",
@@ -155,7 +134,7 @@ def make_survey(title, questions, hidden=()):
                "question_theme_name": "longfreetext" if qt == "T" else "shortfreetext", "same_script": 0,
                "modulename": ""}
         row = {k: v for k, v in row.items() if k in cols}
-        qid = int(scalar("INSERT INTO lime_questions (%s) VALUES (%s); SELECT LAST_INSERT_ID();" % (
+        qid = int(scalar("INSERT INTO lime_questions (%s) VALUES (%s); \nSELECT MAX(qid) FROM lime_questions;" % (
             ", ".join("`%s`" % k for k in row), ", ".join(q(v) for v in row.values()))))
         sql("INSERT INTO lime_question_l10ns (qid, question, help, language) VALUES (%d, %s, '', 'en');"
             % (qid, q("%s: question %s" % (title, code))))
@@ -263,8 +242,7 @@ PID = plugin_id()
 SAVED = sql("SELECT `key`, value FROM lime_plugin_settings WHERE plugin_id = %d AND model IS NULL" % PID)
 CLIENT_ID = json.loads(dict((r[0], r[1]) for r in SAVED)["clientId"])
 print("plugin id %d, client %s, %d global settings saved for restoring" % (PID, CLIENT_ID, len(SAVED)))
-collation = scalar("SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='limesurvey' "
-                   "AND TABLE_NAME='lime_users' AND COLUMN_NAME='users_name'")
+collation = scalar("SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_NAME='lime_users' AND COLUMN_NAME='users_name'")
 print("lime_users.users_name collation: %s" % collation)
 
 
@@ -303,9 +281,11 @@ try:
     check(callback_url.startswith(BASE + "/plugins/direct"), "Keycloak sends back to the callback", callback_url)
 
     attacker = Browser()
-    st, _, body, _ = attacker.get(callback_url)
-    check(st == 400 and "Your comment" not in body,
-          "login CSRF: the victim's callback (code + state) used in another browser is refused", st)
+    st, url, body, _ = attacker.get(callback_url)
+    check(url.startswith(KC_ISSUER) and "kc-form-login" in body and "atk-keycloak" not in body,
+          "login CSRF: the victim's callback (code + state) in another browser only opens the sign-in form", (st, url))
+    st, url, body, _ = attacker.get("/%d?lang=en" % S_KC)
+    check(url.startswith(KC_ISSUER) and "atk-keycloak" not in body, "and that browser is not signed in afterwards", url)
 
     st, _, body, _ = victim.get(callback_url)
     check(st == 200 and "atk-keycloak: question Q1" in body, "the victim's own callback works (control)", st)
@@ -314,8 +294,27 @@ try:
     check(alive and alive[0].has_nonstandard_attr("HttpOnly"), "browser-session cookie is HttpOnly",
           [(c.name, c._rest) for c in alive])
 
-    st, _, body, _ = victim.get(callback_url)
-    check(st == 400, "state replay: the same callback a second time is refused", st)
+    st, _, body, hdr = victim.get(callback_url, follow=False)
+    fresh = query_of(hdr.get("Location", "") or "")
+    check(hdr.get("Location", "").startswith(KC_ISSUER) and fresh.get("state") not in (None, params["state"]),
+          "state replay: the same callback a second time is not used, a new sign-in starts", (st, hdr.get("Location")))
+
+    random_part, note = params["state"].split(".")
+    other = start(Browser(), "/%d?lang=en" % S_KC)[2]["state"].split(".")
+    swapped = note[:40] + ("A" if note[40] != "A" else "B") + note[41:]
+    for title, state in (("changed", random_part + "." + swapped), ("cut off", random_part + "." + note[:30]),
+                         ("of another sign-in", random_part + "." + other[1]), ("only the note", "." + note),
+                         ("a list", None)):
+        query = "&state[]=x&code[]=y" if state is None else "&" + urllib.parse.urlencode({"state": state, "code": "x"})
+        st, _, body, hdr = Browser().get(CALLBACK + query, follow=False)
+        check(st == 400 and not hdr.get("Location"), "note in the state %s: 400, no sign-in is started" % title, st)
+    check(str(S_KC) not in params["state"] and b"lang" not in base64.urlsafe_b64decode(note + "=="),
+          "the state does not show the survey address")
+
+    for agent in ("Mattermost-Bot/1.1", "Mozilla/4.0 (ms-office; MSOffice 16)"):
+        st, url, body, _ = Browser().get("/%d?lang=en" % S_KC, headers={"User-Agent": agent})
+        check("atk-keycloak" not in body and "question Q1" not in body,
+              "User-Agent %s does not open the survey without a sign-in" % agent, (st, url))
 
     replay = Browser()
     _, loc2, params2 = start(replay, "/%d?lang=en" % S_KC)
@@ -404,6 +403,26 @@ try:
         check(not hdr.get("Location", "").startswith(EVIL) and not hdr2.get("Location", "").startswith(EVIL),
               "logout from another site (%s): the person stays signed in" % title, (hdr.get("Location"), hdr2.get("Location")))
 
+    # ------------------------------------------------------------ rules and the log
+    section("Deny rules and the log against tricky values")
+    S_DENY, _ = make_survey("atk-deny", [("Q1", "T")])
+    set_survey(S_DENY, "deny", "name = *OU=Bots*")
+    st, url, body, _ = survey_with_evil(S_DENY, token(lambda n: good_claims(n, name="Mallory", sub="evil-deny-0")))
+    check("atk-deny: question Q1" in body, "a person outside the Deny rule gets in (control)", body[:300])
+    for title, name in (("as it is", "CN=x,OU=Bots,DC=x"), ("with a line break", "CN=x\n,OU=Bots,DC=x\ny"),
+                        ("with a line break at the end", "CN=x,OU=Bots,DC=x\n"), ("in lower case", "cn=x,ou=bots,dc=x"),
+                        ("long", "x" * 200000 + "OU=Bots" + "y" * 200000)):
+        st, url, body, _ = survey_with_evil(S_DENY, token(lambda n, v=name: good_claims(n, name=v, sub="evil-deny")))
+        check("atk-deny: question Q1" not in body and "Access denied" in body, "Deny matches the value %s" % title, body[:300])
+
+    forged = "FORGED-" + str(now)
+    survey_with_evil(S_EVROLE, token(lambda n: good_claims(
+        n, preferred_username="x\n2026/01/01 00:00:00 [error] %s\r%s" % (forged, forged), realm_access={"roles": []}, sub="evil-log")))
+    log = sh(COMPOSE + ["exec", "-T", "web", "sh", "-c", "cat tmp/runtime/plugin.log* 2>/dev/null || true"])
+    lines = [line for line in re.split(r"[\r\n]", log) if forged in line]
+    check(lines and not any(line.startswith(("2026/01/01", "FORGED")) for line in lines),
+          "a line break in the login does not write a line of its own into the log", lines or "nothing in the log")
+
     # ------------------------------------------------------------ output of claims
     section("Values from the token in the pages")
     xss = '<img src=x onerror=alert(1)>"\'><svg onload=alert(2)>'
@@ -464,7 +483,7 @@ try:
             "fullwidth": "".join(chr(ord(ch) + 0xFEE0) for ch in target),
         }
         for title, login in variants.items():
-            ok, body, _ = admin_with_evil(lambda n, login=login: good_claims(
+            ok, body, _ = admin_with_evil(lambda n, login=login, title=title: good_claims(
                 n, preferred_username=login, email="lookalike@evil.example", email_verified=False,
                 sub="evil-look-" + title))
             check(not ok, "login %r (%s) is not the LimeSurvey user %r" % (login, title, target))
@@ -503,6 +522,22 @@ try:
 
     # ------------------------------------------------------------ plugin settings page
     section("Plugin settings page")
+    # Whoever may open the settings but does not know the secret must not be able to send it to a server of their own
+    set_global("issuer", KC_ISSUER)
+    boss = Browser()
+    _, _, page, _ = boss.get("/admin/authentication/sa/login?direct=1")
+    boss.post("/admin/authentication/sa/login", {
+        "YII_CSRF_TOKEN": csrf(page), "authMethod": "Authdb", "user": ADMIN, "password": PASSWORD,
+        "loginlang": "default", "action": "login", "width": "1600", "login_submit": "login"})
+    configure = "/admin/pluginmanager/sa/configure/id/%d" % PID
+    _, _, page, _ = boss.get(configure)
+    check("Client secret" in page, "the administrator opens the settings (control)", page[:300])
+    for title, value in (("another server", EVIL), ("another server, spaces around", "  %s  " % EVIL)):
+        _, _, page, _ = boss.get(configure)
+        boss.post(configure, {"YII_CSRF_TOKEN": csrf(page), "issuer": value, "clientSecret": "", "save": "save"})
+        stored = scalar("SELECT value FROM lime_plugin_settings WHERE plugin_id = %d AND model IS NULL AND `key` = 'issuer'" % PID)
+        check(json.loads(stored) == KC_ISSUER, "issuer changed to %s without the client secret: refused" % title, stored)
+
     st, url, body, _ = Browser().get("/admin/pluginmanager/sa/configure/id/%d" % PID)
     check("Client secret" not in body and ("authentication/sa/login" in url or st in (401, 403)),
           "anonymous visitor: no plugin settings", (st, url))

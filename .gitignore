@@ -1,5 +1,8 @@
 .DS_Store
 /dist/
 *.pot~
-tests/integration/limesurvey.tar.gz
+tests/integration/limesurvey*.tar.gz
+__pycache__/
 tests/security/zap-out/
+tests/analysis/cache/
+tests/integration/plugin-*.zip

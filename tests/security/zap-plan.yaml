@@ -64,3 +64,8 @@ jobs:
       template: traditional-html
       reportDir: /zap/wrk
       reportFile: zap-report
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk
+      reportFile: zap-report

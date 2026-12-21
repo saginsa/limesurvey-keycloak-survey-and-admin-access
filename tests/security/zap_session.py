@@ -6,7 +6,6 @@
 """
 import json
 import os
-import subprocess
 import sys
 
 sys.argv, ACTION, FILE = [sys.argv[0]], sys.argv[1], sys.argv[2]
@@ -33,10 +32,9 @@ if ACTION == "prepare":
     alice = Browser()  # noqa: F821
     _, _, page, _ = alice.get("/%d?lang=en" % sid)
     alice.keycloak_login(page, "alice", "alice-pw")
-    cookie = lambda b: "; ".join("%s=%s" % (c.name, c.value) for c in b.jar if c.domain.startswith("localhost"))
     print(sid)
-    print(cookie(admin))
-    print(cookie(alice))
+    for browser in (admin, alice):
+        print("; ".join("%s=%s" % (c.name, c.value) for c in browser.jar if c.domain.startswith("localhost")))
 else:
     rows = json.load(open(FILE))
     unlock()  # noqa: F821

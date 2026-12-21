@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<!-- allFunctionsGlobal: App() and other functions of LimeSurvey are called from the namespace of the plugin -->
+<psalm xmlns="https://getpsalm.org/schema/config" errorLevel="4" allFunctionsGlobal="true" findUnusedCode="false">
+    <projectFiles>
+        <file name="../../KeycloakSurveyAndAdminAccess.php"/>
+        <directory name="../../src"/>
+    </projectFiles>
+    <extraFiles>
+        <directory name="cache/limesurvey/vendor/yiisoft/yii/framework"/>
+        <directory name="cache/limesurvey/application/libraries/PluginManager"/>
+        <directory name="cache/limesurvey/application/models"/>
+        <directory name="cache/limesurvey/application/controllers"/>
+        <directory name="cache/limesurvey/application/core"/>
+        <directory name="cache/limesurvey/application/helpers"/>
+    </extraFiles>
+    <issueHandlers>
+        <!-- An attribute of newer PHP; LimeSurvey 7 runs on older versions too -->
+        <MissingOverrideAttribute errorLevel="suppress"/>
+        <!-- deny() gets here only on survey pages, where the controller is SurveyController -->
+        <UndefinedMagicMethod><errorLevel type="suppress"><file name="../../src/SurveyAccess.php"/></errorLevel></UndefinedMagicMethod>
+        <!-- The address of the provider is set by an administrator who may manage plugins; https only, no redirects -->
+        <TaintedSSRF><errorLevel type="suppress"><file name="../../src/Provider.php"/></errorLevel></TaintedSSRF>
+        <TaintedFile><errorLevel type="suppress"><file name="../../src/Provider.php"/></errorLevel></TaintedFile>
+    </issueHandlers>
+</psalm>
