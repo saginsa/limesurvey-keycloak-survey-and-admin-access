@@ -13,7 +13,11 @@ KNOWN = {
     "Content Security Policy (CSP) Header Not Set": ("", HEADERS),
     "Missing Anti-clickjacking Header": ("", HEADERS),
     "PHP Version with Known Vulnerabilities": ("", "the PHP image of the stand"),
-    "SQL Injection": (r"/\d+(\?\S*)? relevance\w+ ", "LimeSurvey's own fields of the survey form; the page is the same for any value, it takes no SQL"),
+    "SQL Injection": (
+        r"/\d+(\?\S*)? (relevance\w+|fieldnames) |&function=logout&\S* t ",
+        "ZAP compares two pages that differ by themselves. relevance* and fieldnames are LimeSurvey's own fields; "
+        "t of the sign-out link is only compared with the one in the session (SignIn::logout), no SQL. "
+        "Request values in SQL are looked for by Psalm (tests/analysis)"),
     "Absence of Anti-CSRF Tokens": (r'/\d+(\?\S*)?  <form id="form-load"', "LimeSurvey's own form \"Load unfinished survey\""),
     "Buffer Overflow": (r"/\d+(\?\S*)? (sid|fieldnames|thisstep|LEMpostKey|relevance\w+) ", "LimeSurvey answers 500 to junk in its own fields"),
 }
