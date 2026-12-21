@@ -4,6 +4,7 @@
 #   LS_TAG=7.5.1+261007   LimeSurvey tag on GitHub (default)
 #   KSA_PHP=8.3           PHP version (default)
 #   KSA_DB=mysql:8.0      database (default); also mariadb:… and postgres:…
+#   KSA_ZIP=path          test this zip instead of building one
 #   LS_TARBALL=path       use a local copy of the tag archive instead of downloading it
 #   KEEP=1                leave the containers running (http://localhost:${KSA_PORT:-8099}/index.php/admin)
 set -euo pipefail
@@ -12,9 +13,12 @@ root=$(cd "$here/../.." && pwd)
 LS_TAG=${LS_TAG:-7.5.1+261007}
 export KSA_PORT=${KSA_PORT:-8099}
 
-"$root/tools/build-zip.sh" >/dev/null
-version=$(sed -n 's:.*<version>\([0-9][0-9.]*\)</version>.*:\1:p' "$root/config.xml" | head -1)
-export KSA_ZIP="$root/dist/KeycloakSurveyAndAdminAccess-$version.zip"
+if [ -z "${KSA_ZIP:-}" ]; then
+    "$root/tools/build-zip.sh" >/dev/null
+    version=$(sed -n 's:.*<version>\([0-9][0-9.]*\)</version>.*:\1:p' "$root/config.xml" | head -1)
+    KSA_ZIP="$root/dist/KeycloakSurveyAndAdminAccess-$version.zip"
+fi
+export KSA_ZIP
 
 export KSA_PHP=${KSA_PHP:-8.3} KSA_LS_ARCHIVE="limesurvey-$LS_TAG.tar.gz"
 # the official images, from the Google mirror: Docker Hub limits anonymous downloads

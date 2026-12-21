@@ -330,6 +330,11 @@ try:
     loc = hdr.get("Location", "")
     plr = query_of(loc).get("post_logout_redirect_uri", loc)
     check(plr.startswith(BASE + "/") and "evil.example" not in loc, "logout: sid cannot point the way back elsewhere", loc)
+    # ZAP reports an SQL injection here from time to time: whatever follows the number must change nothing
+    backs = [Browser().get("/plugins/direct?%s" % urllib.parse.urlencode({
+        "plugin": NAME, "function": "logout", "sid": "%d%s" % (S_KC, tail), "t": "abc"}), follow=False)[3].get("Location")
+        for tail in ("", '" AND "1"="1" -- ', '" AND "1"="2" -- ', "' OR SLEEP(5) -- ")]
+    check(backs[0] and len(set(backs)) == 1, "logout: only the number of sid is used", backs)
 
     # ------------------------------------------------------------ fake provider
     section("Broken answers of the provider (fake provider in the web container)")
